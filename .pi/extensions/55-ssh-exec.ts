@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import { join, posix as pathPosix } from "node:path";
@@ -225,13 +225,50 @@ function loadHostConfigs(): HostConfig[] {
   return fromFile.length ? fromFile : loadHostConfigsFromEnv();
 }
 
-const HOST_CONFIGS: readonly HostConfig[] = loadHostConfigs();
-const HOST_BY_ALIAS = new Map<string, HostConfig>();
-for (const config of HOST_CONFIGS) {
-  for (const alias of config.aliases) HOST_BY_ALIAS.set(alias.toLowerCase(), config);
+type HostRegistry = {
+  configs: readonly HostConfig[];
+  byAlias: Map<string, HostConfig>;
+  signature: string;
+};
+
+function hostConfigSignature(): string {
+  try {
+    const stat = statSync(HOST_CONFIG_PATH);
+    return `${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    return "missing";
+  }
 }
 
-const HOST_ALIASES = [...HOST_BY_ALIAS.keys()].sort();
+function buildHostRegistry(configs: readonly HostConfig[], signature: string): HostRegistry {
+  const byAlias = new Map<string, HostConfig>();
+  for (const config of configs) {
+    for (const alias of config.aliases) byAlias.set(alias.toLowerCase(), config);
+  }
+  return { configs, byAlias, signature };
+}
+
+let hostRegistry = buildHostRegistry(loadHostConfigs(), hostConfigSignature());
+
+// Re-read the host file when it changes, so address edits (e.g. a host moving
+// from Wi-Fi to Ethernet) apply without restarting Pi. A malformed edit keeps
+// the last good configuration and is retried on the next call.
+function currentHosts(): HostRegistry {
+  const signature = hostConfigSignature();
+  if (signature === hostRegistry.signature) return hostRegistry;
+  try {
+    hostRegistry = buildHostRegistry(loadHostConfigs(), signature);
+  } catch {
+    // Keep the last good registry.
+  }
+  return hostRegistry;
+}
+
+function aliasDescription(byAlias: Map<string, HostConfig>): string {
+  return byAlias.size ? [...byAlias.keys()].sort().join(", ") : "none configured";
+}
+
+const HOST_ALIASES = [...hostRegistry.byAlias.keys()].sort();
 const EFFECTIVE_DEFAULT_HOST_ALIAS = DEFAULT_HOST_ALIAS;
 const HOST_ALIASES_DESCRIPTION = HOST_ALIASES.length ? HOST_ALIASES.join(", ") : "none configured";
 const DEFAULT_HOST_DESCRIPTION = EFFECTIVE_DEFAULT_HOST_ALIAS || "host required";
@@ -295,14 +332,15 @@ function isPathWithin(path: string, prefix: string): boolean {
 }
 
 function resolveHost(aliasValue: unknown): { alias: string; config: HostConfig } {
-  if (!HOST_BY_ALIAS.size) {
+  const { byAlias } = currentHosts();
+  if (!byAlias.size) {
     throw new Error(`No SSH hosts are configured. Set JARVIS_SSH_HOSTS_CONFIG to a local JSON host config file or provide JARVIS_SSH_HOST/JARVIS_SSH_USER locally.`);
   }
   const alias = (cleanSingleLine(aliasValue) || EFFECTIVE_DEFAULT_HOST_ALIAS).toLowerCase();
-  if (!alias) throw new Error(`SSH host is required. Allowed aliases: ${HOST_ALIASES_DESCRIPTION}`);
-  const config = HOST_BY_ALIAS.get(alias);
+  if (!alias) throw new Error(`SSH host is required. Allowed aliases: ${aliasDescription(byAlias)}`);
+  const config = byAlias.get(alias);
   if (!config) {
-    throw new Error(`Unsupported SSH host alias: ${alias}. Allowed aliases: ${HOST_ALIASES_DESCRIPTION}`);
+    throw new Error(`Unsupported SSH host alias: ${alias}. Allowed aliases: ${aliasDescription(byAlias)}`);
   }
   return { alias, config };
 }
@@ -952,7 +990,7 @@ export default function registerSsh(pi: ExtensionAPI) {
   pi.registerCommand("ssh-hosts", {
     description: "List trusted ssh host aliases.",
     handler: async (_args, ctx) => {
-      const lines = HOST_CONFIGS.map((config) => `- ${config.aliases.join(", ")} -> ${config.user}@${config.hostName}, cwd ${config.defaultCwd}, allowed ${config.allowedCwdPrefixes.join(", ")}`);
+      const lines = currentHosts().configs.map((config) => `- ${config.aliases.join(", ")} -> ${config.user}@${config.hostName}, cwd ${config.defaultCwd}, allowed ${config.allowedCwdPrefixes.join(", ")}`);
       ctx.ui.notify(`ssh hosts:\n${lines.join("\n")}`, "info");
     },
   });
