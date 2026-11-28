@@ -217,11 +217,26 @@ export async function extensionAction(seed, action, b, typeAction = verifiedType
   if (action === '/upload') {
     const files=b.paths || (b.path ? [b.path] : []);
     if (!files.length) throw new Error('Upload file required');
-    const l=locator(p,'input[type=file]');
+    let l=locator(p,'input[type=file]');
+    // Fail fast instead of waiting out the timeout (which fences the session):
+    // many ATSs (e.g. SuccessFactors) create the file input only after a click.
+    await l.first().waitFor({state:'attached',timeout:Math.min(timeout,2000)}).catch(() => {});
+    const n=await l.count();
+    if (!n) throw new Error(b.selector || b.text !== undefined ? 'Upload target not found on page' : 'No input[type=file] on page; click the visible upload control (it may open an in-page dialog), then retry with its selector/text');
+    // Text/default targets are often ambiguous (aria tooltips, hidden inputs): prefer the first visible match.
+    if (n>1 && !b.selector) {
+      let pick=0;
+      for (let i=0;i<n;i++) if (await l.nth(i).isVisible()) { pick=i; break; }
+      l=l.nth(pick);
+    }
     let method='input';
     let input=l;
     if (!await l.evaluate(e => e.tagName === 'INPUT' && e.type === 'file')) {
-      const [chooser]=await Promise.all([p.waitForEvent('filechooser',{timeout}),l.click({timeout})]);
+      const chooserWait=p.waitForEvent('filechooser',{timeout:Math.min(timeout,5000)});
+      chooserWait.catch(() => {});
+      await l.click({timeout});
+      // The click completed, so a missing chooser is a known outcome, not an uncertain one.
+      const chooser=await chooserWait.catch(() => { throw new Error('Clicked the upload target but no file chooser opened (likely a label, or the control opens an in-page dialog); screenshot and target the actual upload button/input'); });
       input=chooser.element(); method='filechooser';
     }
     // Chrome's extension debugger transport cannot reliably set local file paths.
