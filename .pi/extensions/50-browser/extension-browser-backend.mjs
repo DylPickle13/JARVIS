@@ -24,6 +24,17 @@ export async function extensionAction(seed, action, b, typeAction = verifiedType
     state = { pages: [], active: null };
     context.__jarvisOwnedTabs = state;
   }
+  // MCP's own page listener disables Playwright's auto-dismiss, so an unhandled
+  // alert/confirm would freeze the tab (and the per-action identity sweep).
+  // Dismiss (never accept) every dialog; keep a short log for diagnostics.
+  if (!context.__jarvisDialogs && typeof context.on === 'function') {
+    context.__jarvisDialogs = [];
+    context.on('dialog', d => {
+      context.__jarvisDialogs.push({type:d.type(), message:d.message().slice(0,300), at:Date.now()});
+      context.__jarvisDialogs.splice(0, Math.max(0, context.__jarvisDialogs.length - 20));
+      d.dismiss().catch(() => {});
+    });
+  }
   state.pages = state.pages.filter(p => !p.isClosed());
   // MCP may silently replace its backend/context after a disconnect without
   // closing the daemon's client. Rediscover the anchor on EVERY action, rather

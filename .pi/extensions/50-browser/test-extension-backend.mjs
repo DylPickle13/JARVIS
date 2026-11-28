@@ -84,3 +84,16 @@ test('unsafe navigation is rejected before a tab is created',async()=>{
   const seed={context:()=>({pages:()=>[anchor],newPage(){throw new Error('unexpected creation');}})};
   await assert.rejects(extensionAction(seed,'/open',{url:'javascript:alert(1)'}),/Only HTTP/);
 });
+test('dialogs are dismissed once per context so they cannot freeze a tab',async()=>{
+  const anchor={isClosed:()=>false,url:()=> 'chrome-extension://mmlmfjhmonkocbjadbfplnigmagldckm/connect.html#jarvis-automation-anchor-v2',evaluate:async()=>JSON.stringify({tabs:[]})};
+  const listeners=[];
+  const context={pages:()=>[anchor],on:(ev,fn)=>listeners.push([ev,fn])};
+  const seed={context:()=>context};
+  await extensionAction(seed,'/tabs',{action:'list'});
+  await extensionAction(seed,'/tabs',{action:'list'});
+  assert.deepEqual(listeners.map(l=>l[0]),['dialog']);
+  let dismissed=0, accepted=0;
+  listeners[0][1]({type:()=> 'alert',message:()=> 'Please attach a resume',dismiss:async()=>{dismissed++;},accept:async()=>{accepted++;}});
+  assert.equal(dismissed,1); assert.equal(accepted,0);
+  assert.equal(context.__jarvisDialogs[0].message,'Please attach a resume');
+});
