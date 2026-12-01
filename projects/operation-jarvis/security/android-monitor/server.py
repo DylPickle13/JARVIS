@@ -126,7 +126,7 @@ def display_presence(root=DISPLAY_RUNTIME, *, provider=presence, now=time.time):
                 or type(state['version']) is not int or state['version'] != 2
                 or state['mode'] not in ('nearby', 'away')
                 or state['pending'] is not False or state['fault'] is not False
-                or type(state['away_checks']) is not int or not 0 <= state['away_checks'] <= 3):
+                or type(state['away_checks']) is not int or not 0 <= state['away_checks'] <= 6):
             return unknown_display()
         finite = lambda v: type(v) in (int, float) and math.isfinite(v) and v >= 0
         if (not finite(current) or not finite(state['last_tick'])

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Opt-in basement display locking. Configuration stays disabled until owner setup."""
+import ctypes
 import json
 import subprocess
 import sys
@@ -8,6 +9,24 @@ import time
 import cycle
 
 MAX_GAP = 30
+AWAY_CHECKS = 6  # Owner-requested: consecutive fresh away checks before lock/sleep.
+
+
+INPUT_GUARD_SECONDS = 30  # Owner-requested: recent keyboard/mouse input vetoes lock/sleep.
+
+
+def input_idle_seconds():
+    """Seconds since any real keyboard/mouse/trackpad input, or None if unreadable."""
+    try:
+        cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+        read = cg.CGEventSourceSecondsSinceLastEventType
+        read.argtypes = [ctypes.c_int32, ctypes.c_uint32]
+        read.restype = ctypes.c_double
+        # HID system state (1), kCGAnyInputEventType (~0).
+        value = read(1, 0xFFFFFFFF)
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        return None
+    return value if cycle.finite(value) else None
 
 
 def initial():
@@ -28,7 +47,8 @@ def observe():
     return json.loads(result.stdout)
 
 
-def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=None, readback=None):
+def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=None, readback=None,
+             idle=None):
     config = store.load('display-config.json', {'enabled': False})
     if type(config) is not dict or set(config) != {'enabled'} or type(config['enabled']) is not bool:
         raise cycle.CycleError('state')
@@ -48,7 +68,7 @@ def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=No
     if (type(state) is not dict or set(state) != set(initial())
             or type(state['version']) is not int or state['version'] != 2
             or state['mode'] not in (None, 'nearby', 'away')
-            or type(state['away_checks']) is not int or not 0 <= state['away_checks'] <= 3
+            or type(state['away_checks']) is not int or not 0 <= state['away_checks'] <= AWAY_CHECKS
             or any(state[k] is not None and not cycle.finite(state[k])
                    for k in ('away_since', 'last_tick', 'completed_at'))
             or any(type(state[k]) is not bool for k in ('pending', 'fault'))):
@@ -114,10 +134,17 @@ def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=No
         if state['away_since'] is None:
             state.update(away_since=current, away_checks=1)
         elif last is not None and current > last:
-            state['away_checks'] = min(3, state['away_checks'] + 1)
+            state['away_checks'] = min(AWAY_CHECKS, state['away_checks'] + 1)
             # Only distinct watcher checks count, not the post-save recheck.
-            if state['away_checks'] >= 3:
+            if state['away_checks'] >= AWAY_CHECKS:
                 action = 'lock-sleep'
+    if action == 'lock-sleep':
+        # Someone is typing/mousing: presence is a false away. Skip this pass but keep
+        # the confirmed count, so lock proceeds once input has been idle for the guard
+        # window. An unreadable idle time does not block the existing lock behaviour.
+        seconds = (idle or input_idle_seconds)()
+        if seconds is not None and seconds < INPUT_GUARD_SECONDS:
+            action = None
     save()
     if action is None:
         return '', 0

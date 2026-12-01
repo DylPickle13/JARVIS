@@ -39,7 +39,7 @@ The watcher calls the existing authenticated `presence/status.py` client once pe
   commands or automatic uncertainty acknowledgements.
 - Monitor wake no longer waits for keyboard/mouse/LED completion within its pass.
   The display worker still performs **lock → verify lock → sleep** sequentially;
-  three fresh departure checks, the backend nearby hold and the greeting's
+  six fresh departure checks, the backend nearby hold and the greeting's
   three-minute cooldown are unchanged. Initial nearby still does not wake.
 - This removes inter-device dependencies, **not** Bluetooth/polling delay. The
   next pass and optional greeting evaluation still wait for the slowest worker.
@@ -50,11 +50,11 @@ concurrency tests repeated 20 times (300 additional test executions). Tests use 
 and mocked commands: barriers prove all four device commands overlap, monitor
 wake proceeds while lighting is blocked, copies/alerts are isolated, and the
 cycle lock survives failures until all started work completes. Pending faults,
-no-replay behavior, stale rejection and three-check departure gating are covered.
+no-replay behavior, stale rejection and six-check departure gating are covered.
 Live deployment verifies process/heartbeat/controller state, not physical parallel
 arrival timing; a real walk-away/return acceptance test remains owner-controlled.
 
-- **Two-check arrival (all controllers):** the watcher needs two distinct consecutive fresh basement `nearby` checks, at most 15 seconds apart, before keyboard, mouse, LED strip, monitor wake or arrival notices act. A first `nearby` after away, unknown/failed presence, a gap or a fresh gate holds every controller untouched for that pass (heartbeat stays healthy). Away and failed readings are unchanged and pass through immediately; a held lone `nearby` does not reset the monitor's three-check departure count. State: private `presence-gate.json`; corrupt state fails closed to one extra hold.
+- **Two-check arrival (all controllers):** the watcher needs two distinct consecutive fresh basement `nearby` checks, at most 15 seconds apart, before keyboard, mouse, LED strip, monitor wake or arrival notices act. A first `nearby` after away, unknown/failed presence, a gap or a fresh gate holds every controller untouched for that pass (heartbeat stays healthy). Away and failed readings are unchanged and pass through immediately; a held lone `nearby` does not reset the monitor's six-check departure count. State: private `presence-gate.json`; corrupt state fails closed to one extra hold.
 - **Either device nearby:** confirmed basement `nearby` resumes randomly selected liked effects, white `#FFFFFF`, highest brightness, medium speed. Ordinary effect changes remain at least 60 seconds apart, excluding presence transitions. Do not repeat the last successful coloured rotation effect.
 - **Both away:** first fresh basement `away` report applies **`ripples`, `#FFFFFF`, `highest`, `medium`, `left_to_right`** once. Repeated away checks and watcher restarts do not resend a successful away profile. Black RGB is no longer the requested away behavior.
 - The collector's **10-second nearby hold remains unchanged**, plus up to roughly three seconds publishing latency. The watcher reacts within a few seconds of a fresh backend transition under normal conditions. This is not literally instant departure detection.
@@ -221,9 +221,16 @@ The Mac currently has computer sleep and display sleep set to never; this change
 does not modify those system settings. Keep computer sleep off for JARVIS, but set
 a normal display/inactivity timeout in System Settings as a fallback.
 
-- Three consecutive fresh basement away watcher checks (normally about 3 seconds
-  apart, roughly 6 seconds from first to third): request session lock, verify
+- Six consecutive fresh basement away watcher checks (normally about 3 seconds
+  apart, roughly 15 seconds from first to sixth; owner-changed from three on 2026-12-01
+  after false away readings locked the Mac while seated; constant `AWAY_CHECKS` in `display_cycle.py`): request session lock, verify
   `CGSSessionScreenIsLocked`, then `pmset displaysleepnow` for connected displays.
+- **Input-activity guard (owner-requested 2026-12-01):** the lock is vetoed while any real
+  keyboard/mouse/trackpad input occurred in the last **30 seconds**
+  (`CGEventSourceSecondsSinceLastEventType`, `INPUT_GUARD_SECONDS` in `display_cycle.py`). A
+  veto keeps the six-check count; the lock proceeds on a later pass once input has been idle
+  30 s and presence is still away. A nearby reading clears the count as before. If idle time
+  is unreadable, the guard does not block the lock.
 - Fresh nearby after successful automated away: declare user activity via IOKit
   once to wake displays. Never unlock, type credentials, or prevent later idle sleep.
 - Initial nearby does not wake displays; unchanged states and restarts do not replay
@@ -237,7 +244,7 @@ a normal display/inactivity timeout in System Settings as a fallback.
 - The helper is bounded to eight seconds. The macOS lock API is private and may
   change on OS updates; absence/failure blocks display sleep rather than claiming a
   lock. The owner confirmed the original two-minute departure/return behavior worked;
-  the three-check safeguard still needs a physical timing check.
+  the six-check safeguard still needs a physical timing check.
 - Runtime files: `display-config.json` (opt-in), `display-state.json` (version 2:
   transitions, timer, pending/fault, and `completed_at`). Messages use the existing
   minute-based alert outbox. `completed_at` is persisted only after a successful
@@ -275,7 +282,7 @@ The independent macOS inactivity lock remains necessary.
 
 Validation: 126 offline tests pass (including 13 display tests). Owner confirmed
 live lock/sleep/wake worked before removal of the extra two-minute delay; the
-subsequent three-check safeguard has offline coverage but awaits physical validation.
+subsequent six-check safeguard has offline coverage but awaits physical validation.
 
 ## Safety and failures
 

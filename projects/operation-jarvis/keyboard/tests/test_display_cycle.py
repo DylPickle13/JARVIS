@@ -23,13 +23,15 @@ class DisplayTests(unittest.TestCase):
     def setUp(self):
         self.store = Store()
         self.actions = []
+        self.idle = 999  # Seconds since last input; tests override.
 
     def tick(self, t, state='away', stale=False, apply=None):
         payload = {'ok': True, 'zones': [{'zone': 'basement', 'subject': 'dylan',
                    'stale': stale, 'ageSeconds': 0, 'state': state}]}
         return display.run_once(self.store, now=lambda: t,
                                 get_presence=lambda: payload,
-                                apply=apply or self.actions.append, readback=lambda: None)
+                                apply=apply or self.actions.append, readback=lambda: None,
+                                idle=lambda: self.idle)
 
     def away(self):
         for t in range(0, 121, 10):
@@ -57,19 +59,58 @@ class DisplayTests(unittest.TestCase):
         self.away()
         self.assertEqual(self.actions, [])
 
-    def test_three_away_checks_once_and_return_once(self):
+    def test_six_away_checks_once_and_return_once(self):
         self.tick(0, 'nearby')
-        self.tick(3)
-        self.assertEqual(self.actions, [])
-        self.tick(6)
-        self.assertEqual(self.actions, [])
-        self.tick(9)
+        for t in (3, 6, 9, 12, 15):
+            self.tick(t)
+            self.assertEqual(self.actions, [])
+        self.tick(18)
         self.assertEqual(self.actions, ['lock-sleep'])
         self.tick(120)
         self.tick(130)
         self.tick(140, 'nearby')
         self.tick(150, 'nearby')
         self.assertEqual(self.actions, ['lock-sleep', 'wake'])
+
+    def test_recent_input_vetoes_lock_until_idle(self):
+        self.tick(0, 'nearby')
+        for t in (3, 6, 9, 12, 15):
+            self.tick(t)
+        self.idle = 5
+        self.tick(18)
+        self.tick(21)
+        self.assertEqual(self.actions, [])
+        state = self.store.data['display-state.json']
+        self.assertFalse(state['pending'])
+        self.assertEqual(state['away_checks'], 6)
+        self.idle = 29.9
+        self.tick(24)
+        self.assertEqual(self.actions, [])
+        self.idle = 30
+        self.tick(27)
+        self.assertEqual(self.actions, ['lock-sleep'])
+
+    def test_input_returning_to_nearby_clears_count(self):
+        self.tick(0, 'nearby')
+        for t in (3, 6, 9, 12, 15):
+            self.tick(t)
+        self.idle = 1
+        self.tick(18)
+        self.tick(21, 'nearby')
+        self.idle = 999
+        self.tick(24)
+        self.assertEqual(self.actions, [])
+
+    def test_unreadable_idle_does_not_block_lock(self):
+        self.tick(0, 'nearby')
+        self.idle = None
+        for t in (3, 6, 9, 12, 15, 18):
+            self.tick(t)
+        self.assertEqual(self.actions, ['lock-sleep'])
+
+    def test_idle_reader_returns_finite_or_none(self):
+        value = display.input_idle_seconds()
+        self.assertTrue(value is None or (isinstance(value, float) and value >= 0))
 
     def test_no_startup_wake(self):
         self.tick(0, 'nearby')
@@ -80,11 +121,10 @@ class DisplayTests(unittest.TestCase):
         self.tick(3, 'unknown')
         self.tick(6, stale=True)
         self.assertEqual(self.actions, [])
-        self.tick(9)
-        self.assertEqual(self.actions, [])
-        self.tick(12)
-        self.assertEqual(self.actions, [])
-        self.tick(15)
+        for t in (9, 12, 15, 18, 21):
+            self.tick(t)
+            self.assertEqual(self.actions, [])
+        self.tick(24)
         self.assertEqual(self.actions, ['lock-sleep'])
 
     def test_gap_and_clock_reversal_reset_confirmation(self):
@@ -92,20 +132,20 @@ class DisplayTests(unittest.TestCase):
         self.tick(100)
         self.tick(90)
         self.assertEqual(self.actions, [])
-        self.tick(93)
-        self.assertEqual(self.actions, [])
-        self.tick(96)
+        for t in (93, 96, 99, 102):
+            self.tick(t)
+            self.assertEqual(self.actions, [])
+        self.tick(105)
         self.assertEqual(self.actions, ['lock-sleep'])
 
     def test_single_false_away_does_not_sleep(self):
         self.tick(0, 'nearby')
         self.tick(3)
         self.tick(6, 'nearby')
-        self.tick(9)
-        self.assertEqual(self.actions, [])
-        self.tick(12)
-        self.assertEqual(self.actions, [])
-        self.tick(15)
+        for t in (9, 12, 15, 18, 21):
+            self.tick(t)
+            self.assertEqual(self.actions, [])
+        self.tick(24)
         self.assertEqual(self.actions, ['lock-sleep'])
 
     def test_unknown_or_stale_breaks_confirmation(self):
@@ -115,11 +155,10 @@ class DisplayTests(unittest.TestCase):
                 self.actions = []
                 self.tick(0)
                 self.tick(3, state, stale=stale)
-                self.tick(6)
-                self.assertEqual(self.actions, [])
-                self.tick(9)
-                self.assertEqual(self.actions, [])
-                self.tick(12)
+                for t in (6, 9, 12, 15, 18):
+                    self.tick(t)
+                    self.assertEqual(self.actions, [])
+                self.tick(21)
                 self.assertEqual(self.actions, ['lock-sleep'])
 
     def test_same_timestamp_does_not_confirm(self):
@@ -131,10 +170,10 @@ class DisplayTests(unittest.TestCase):
         self.tick(0)
         self.tick(3)
         self.tick(6, 'nearby')
-        self.tick(9)
-        self.tick(12)
+        for t in (9, 12, 15, 18, 21):
+            self.tick(t)
         self.assertEqual(self.actions, [])
-        self.tick(15)
+        self.tick(24)
         self.assertEqual(self.actions, ['lock-sleep'])
 
     def test_old_state_migrates_without_counting_previous_check(self):
@@ -143,26 +182,26 @@ class DisplayTests(unittest.TestCase):
         del state['completed_at']
         state.update(version=1, away_since=0, last_tick=0)
         self.store.data['display-state.json'] = state
-        self.tick(3)
-        self.tick(6)
+        for t in (3, 6, 9, 12, 15):
+            self.tick(t)
         self.assertEqual(self.actions, [])
-        self.tick(9)
+        self.tick(18)
         self.assertEqual(self.actions, ['lock-sleep'])
 
     def test_completed_marker_only_after_success(self):
         self.tick(0, 'nearby')
         self.assertIsNone(self.store.data['display-state.json']['completed_at'])
-        self.tick(3)
-        self.tick(6)
+        for t in (3, 6, 9, 12, 15):
+            self.tick(t)
         self.assertIsNone(self.store.data['display-state.json']['completed_at'])
         def check_pending(action):
             self.assertTrue(self.store.data['display-state.json']['pending'])
             self.assertIsNone(self.store.data['display-state.json']['completed_at'])
             self.actions.append(action)
-        self.tick(9, apply=check_pending)
-        self.assertEqual(self.store.data['display-state.json']['completed_at'], 9)
-        self.tick(12, 'nearby')
-        self.assertEqual(self.store.data['display-state.json']['completed_at'], 12)
+        self.tick(18, apply=check_pending)
+        self.assertEqual(self.store.data['display-state.json']['completed_at'], 18)
+        self.tick(21, 'nearby')
+        self.assertEqual(self.store.data['display-state.json']['completed_at'], 21)
 
     def test_v1_migration_preserves_pending_and_fault_without_publish(self):
         for pending, fault in ((True, True), (True, False), (False, False)):
@@ -179,24 +218,25 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(self.actions, [])
 
     def test_failed_action_never_publishes_completed_marker(self):
-        self.tick(0)
-        self.tick(3)
+        for t in (0, 3, 6, 9, 12):
+            self.tick(t)
         def fail(action):
             raise RuntimeError()
-        self.tick(6, apply=fail)
+        self.tick(15, apply=fail)
         saved = self.store.data['display-state.json']
         self.assertIsNone(saved['completed_at'])
         self.assertTrue(saved['pending'])
         self.assertTrue(saved['fault'])
 
     def test_completion_time_reversal_keeps_pending(self):
-        self.tick(0)
-        self.tick(3)
-        times = iter([6, 5])
+        for t in (0, 3, 6, 9, 12):
+            self.tick(t)
+        times = iter([15, 14])
         payload = {'ok': True, 'zones': [{'zone': 'basement', 'subject': 'dylan',
                    'stale': False, 'ageSeconds': 0, 'state': 'away'}]}
         output, code = display.run_once(self.store, now=lambda: next(times),
-                          get_presence=lambda: payload, apply=lambda action: None)
+                          get_presence=lambda: payload, apply=lambda action: None,
+                          idle=lambda: 999)
         self.assertEqual(code, 1)
         self.assertTrue(self.store.data['display-state.json']['pending'])
         self.assertIsNone(self.store.data['display-state.json']['completed_at'])
@@ -210,8 +250,8 @@ class DisplayTests(unittest.TestCase):
         self.tick(0, 'nearby')
         def fail(action):
             raise subprocess.TimeoutExpired('helper', 8)
-        self.tick(114)
-        self.tick(117)
+        for t in (105, 108, 111, 114, 117):
+            self.tick(t)
         output, code = self.tick(120, apply=fail)
         self.assertEqual(code, 1)
         self.assertTrue(output.startswith('ERROR:'))

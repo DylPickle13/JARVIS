@@ -56,18 +56,18 @@ class DisplaySync(unittest.TestCase):
             payload = {'ok': True, 'zones': [{'zone': 'basement', 'subject': 'dylan',
                        'stale': False, 'ageSeconds': 0, 'state': state}]}
             display_cycle.run_once(Store(), now=lambda: t, get_presence=lambda: payload,
-                                   apply=actions.append)
+                                   apply=actions.append, idle=lambda: 999)
             self.put('watcher.json', dict(version=1, heartbeat=t, alerts=[]))
             return self.get(now=t)['state']
         self.assertEqual(tick(100, 'nearby'), 'unknown')  # No startup wake.
-        self.assertEqual(tick(103, 'away'), 'unknown')
-        self.assertEqual(tick(106, 'away'), 'unknown')
+        for t in (103, 106, 109, 112, 115):
+            self.assertEqual(tick(t, 'away'), 'unknown')
         self.assertEqual(actions, [])
-        self.assertEqual(tick(109, 'away'), 'away')
+        self.assertEqual(tick(118, 'away'), 'away')
         self.assertEqual(actions, ['lock-sleep'])
-        self.assertEqual(tick(112, 'nearby'), 'nearby')
+        self.assertEqual(tick(121, 'nearby'), 'nearby')
         self.assertEqual(actions, ['lock-sleep', 'wake'])
-        self.assertEqual(tick(115, 'nearby'), 'nearby')
+        self.assertEqual(tick(124, 'nearby'), 'nearby')
         self.assertEqual(actions, ['lock-sleep', 'wake'])
 
     def test_good_only_completed_matching_action(self):

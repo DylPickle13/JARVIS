@@ -16,6 +16,9 @@ from test_cycle import presence
 
 class ParallelWatchTests(unittest.TestCase):
     def setUp(self):
+        patcher = patch.object(display_cycle, 'input_idle_seconds', return_value=999)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = cycle.Store(Path(self.temp.name) / 'runtime')
@@ -228,15 +231,16 @@ class ParallelWatchTests(unittest.TestCase):
         self.mouse.assert_called_once_with('steady')
         self.led.assert_called_once()
 
-    def test_departure_still_needs_three_consecutive_fresh_checks(self):
+    def test_departure_still_needs_six_consecutive_fresh_checks(self):
         self.store.save('display-state.json', dict(display_cycle.initial(), mode='nearby'))
         self.step(mode='away')
         self.display.assert_not_called()
-        self.step(at=103, mode='away')
-        self.display.assert_not_called()
-        self.step(at=106, mode='away')
+        for at in (103, 106, 109, 112):
+            self.step(at=at, mode='away')
+            self.display.assert_not_called()
+        self.step(at=115, mode='away')
         self.display.assert_called_once_with('lock-sleep')
-        self.step(at=109, mode='away')
+        self.step(at=118, mode='away')
         self.display.assert_called_once_with('lock-sleep')
 
     def test_reused_pool_does_not_repeat_successful_transitions(self):
