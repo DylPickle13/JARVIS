@@ -29,6 +29,67 @@ class LEDTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in self.apply.call_args_list], ['on', 'off', 'on'])
         self.assertFalse(self.state['pending'])
 
+    def away_tick(self, now, location='away', idle=999):
+        led.tick(self.state, self.faults, now=now, get_presence=lambda: presence(location),
+                 apply=self.apply, save=self.save, away=self.away, idle=lambda: idle)
+
+    def test_off_needs_six_away_checks_and_idle_input(self):
+        self.away = led.initial_away()
+        self.away_tick(100, 'nearby')
+        for now in (103, 106, 109, 112, 115):
+            self.away_tick(now)
+        self.assertEqual([c.args[0] for c in self.apply.call_args_list], ['on'])
+        self.away_tick(118, idle=5)  # Sixth check, but typing: held, count kept.
+        self.away_tick(121, idle=29.9)
+        self.assertEqual([c.args[0] for c in self.apply.call_args_list], ['on'])
+        self.assertEqual(self.away['checks'], led.AWAY_CHECKS)
+        self.away_tick(124, idle=30)
+        self.assertEqual([c.args[0] for c in self.apply.call_args_list], ['on', 'off'])
+
+    def test_nearby_unknown_and_gap_reset_away_confirmation(self):
+        self.away = led.initial_away()
+        self.away_tick(100, 'nearby')
+        for now in (103, 106, 109, 112, 115):
+            self.away_tick(now)
+        self.away_tick(118, 'nearby')
+        self.assertEqual(self.away['checks'], 0)
+        for now in (121, 124, 127):
+            self.away_tick(now)
+        self.away_tick(130, 'unknown')
+        self.assertEqual(self.away['checks'], 0)
+        for now in (133, 136, 139):
+            self.away_tick(now)
+        self.away_tick(300)  # Polling gap restarts confirmation at one.
+        self.assertEqual(self.away['checks'], 1)
+        self.assertEqual([c.args[0] for c in self.apply.call_args_list], ['on'])
+
+    def test_unreadable_idle_does_not_block_off(self):
+        self.away = led.initial_away()
+        self.away_tick(100, 'nearby')
+        for now in (103, 106, 109, 112, 115, 118):
+            led.tick(self.state, self.faults, now=now, get_presence=lambda: presence('away'),
+                     apply=self.apply, save=self.save, away=self.away, idle=lambda: None)
+        self.assertEqual([c.args[0] for c in self.apply.call_args_list], ['on', 'off'])
+
+    def test_run_once_persists_confirmation_and_guards_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = cycle.Store(Path(d))
+            store.save('led-config.json', {'enabled': True})
+            def run(now, location, idle=999):
+                return led.run_once(store, now=lambda: now, get_presence=lambda: presence(location),
+                                    apply=self.apply, idle=lambda: idle)
+            run(100, 'nearby')
+            for now in (103, 106, 109, 112, 115):
+                run(now, 'away')
+            self.assertEqual(store.load('led-away.json', {})['checks'], 5)
+            run(118, 'away', idle=2)
+            self.assertEqual([c.args[0] for c in self.apply.call_args_list], ['on'])
+            run(121, 'away', idle=45)
+            self.assertEqual([c.args[0] for c in self.apply.call_args_list], ['on', 'off'])
+            store.save('led-away.json', {'checks': 'bad'})  # Corrupt counter fails toward delay.
+            run(124, 'nearby')
+            self.assertEqual(store.load('led-away.json', {})['checks'], 0)
+
     def test_no_repeat_after_restart(self):
         self.tick(100)
         self.state = led.validate_state(dict(self.state))

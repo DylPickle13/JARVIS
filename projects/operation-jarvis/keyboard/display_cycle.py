@@ -1,32 +1,16 @@
 #!/usr/bin/env python3
 """Opt-in basement display locking. Configuration stays disabled until owner setup."""
-import ctypes
 import json
 import subprocess
 import sys
 import time
 
+import away_guard
 import cycle
 
 MAX_GAP = 30
-AWAY_CHECKS = 6  # Owner-requested: consecutive fresh away checks before lock/sleep.
-
-
-INPUT_GUARD_SECONDS = 30  # Owner-requested: recent keyboard/mouse input vetoes lock/sleep.
-
-
-def input_idle_seconds():
-    """Seconds since any real keyboard/mouse/trackpad input, or None if unreadable."""
-    try:
-        cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
-        read = cg.CGEventSourceSecondsSinceLastEventType
-        read.argtypes = [ctypes.c_int32, ctypes.c_uint32]
-        read.restype = ctypes.c_double
-        # HID system state (1), kCGAnyInputEventType (~0).
-        value = read(1, 0xFFFFFFFF)
-    except (OSError, AttributeError, ctypes.ArgumentError):
-        return None
-    return value if cycle.finite(value) else None
+AWAY_CHECKS = away_guard.AWAY_CHECKS  # Shared with every presence device controller.
+INPUT_GUARD_SECONDS = away_guard.INPUT_GUARD_SECONDS
 
 
 def initial():
@@ -142,8 +126,7 @@ def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=No
         # Someone is typing/mousing: presence is a false away. Skip this pass but keep
         # the confirmed count, so lock proceeds once input has been idle for the guard
         # window. An unreadable idle time does not block the existing lock behaviour.
-        seconds = (idle or input_idle_seconds)()
-        if seconds is not None and seconds < INPUT_GUARD_SECONDS:
+        if away_guard.recent_input(idle):
             action = None
     save()
     if action is None:

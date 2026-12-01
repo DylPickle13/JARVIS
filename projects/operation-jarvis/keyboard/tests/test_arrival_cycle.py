@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import arrival_cycle as arrival
+import away_guard
 
 
 class Store:
@@ -18,6 +19,9 @@ class Store:
 
 class ArrivalTests(unittest.TestCase):
     def setUp(self):
+        _idle = patch.object(away_guard, 'input_idle_seconds', return_value=999)
+        _idle.start()
+        self.addCleanup(_idle.stop)
         self.store = Store()
         self.send = Mock()
 
@@ -35,6 +39,27 @@ class ArrivalTests(unittest.TestCase):
         self.step(39, 'nearby')
         self.send.assert_called_once()
         self.assertEqual(self.store.data['arrival-state.json']['lastAttempt'], 36)
+
+    def test_input_during_false_away_prevents_greeting(self):
+        with patch.object(away_guard, 'input_idle_seconds', return_value=2):
+            self.absence()  # BLE says away, but sir is typing throughout.
+        self.step(36, 'nearby')
+        self.step(39, 'nearby')
+        self.send.assert_not_called()
+
+    def test_absence_counts_from_last_input(self):
+        idle = iter([0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33])  # Input at t=0, then idle.
+        with patch.object(away_guard, 'input_idle_seconds', side_effect=lambda: next(idle)):
+            self.absence()
+        self.step(36, 'nearby')
+        self.send.assert_called_once()
+
+    def test_late_input_shortens_absence(self):
+        idle = iter([999] * 10 + [1, 4])  # Input near t=29 during the "away".
+        with patch.object(away_guard, 'input_idle_seconds', side_effect=lambda: next(idle)):
+            self.absence()
+        self.step(36, 'nearby')
+        self.send.assert_not_called()
 
     def test_startup_and_short_absence(self):
         self.step(0, 'nearby')

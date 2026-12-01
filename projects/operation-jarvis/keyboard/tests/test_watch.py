@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import away_guard
 import cycle
 import display_cycle
 import watch
@@ -13,6 +14,9 @@ from test_cycle import presence, prefs
 
 class ResponsiveTests(unittest.TestCase):
     def setUp(self):
+        _idle = patch.object(away_guard, 'input_idle_seconds', return_value=999)
+        _idle.start()
+        self.addCleanup(_idle.stop)
         self.state = cycle.initial()
         self.faults = set()
         self.apply = Mock()
@@ -113,6 +117,9 @@ class ResponsiveTests(unittest.TestCase):
 
 class WatchTests(unittest.TestCase):
     def setUp(self):
+        _idle = patch.object(away_guard, 'input_idle_seconds', return_value=999)
+        _idle.start()
+        self.addCleanup(_idle.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = cycle.Store(Path(self.temp.name) / 'runtime')
@@ -139,27 +146,30 @@ class WatchTests(unittest.TestCase):
 
     def test_durable_error_once_and_successful_recovery_once(self):
         sender = Mock(side_effect=cycle.CycleError('keyboard'))
-        for now in (100, 103, 106):
+        for now in (100, 103, 106, 109, 112, 115):  # Six confirmed away checks.
             watch.step(self.store, now=lambda: now, get_presence=lambda: presence('away'), apply=sender)
         sender.assert_called_once()
-        self.assertEqual(self.relay(109), ('', 0))
-        self.assertEqual(self.relay(110), ('', 0))
-        watch.step(self.store, now=lambda: 157,
+        self.assertEqual(self.relay(124), ('', 0))
+        self.assertEqual(self.relay(125), ('', 0))
+        watch.step(self.store, now=lambda: 172,
                    get_presence=lambda: presence('away'), apply=sender)
         # Notification state survives a relay process/store restart.
         self.store = cycle.Store(self.store.directory)
-        result = self.relay(160)
+        result = self.relay(175)
         self.assertEqual(result[0].count('ERROR:'), 1)
         self.assertEqual(result[1], 1)
-        self.assertEqual(self.relay(161), ('', 0))
+        self.assertEqual(self.relay(176), ('', 0))
         sender.side_effect = None
-        watch.step(cycle.Store(self.store.directory), now=lambda: 160,
-                   get_presence=lambda: presence('away'), apply=sender)
-        result = self.relay(163)
+        # The polling gap restarted away confirmation: six fresh checks again.
+        for now in (175, 178, 181, 184, 187):
+            watch.step(cycle.Store(self.store.directory), now=lambda: now,
+                       get_presence=lambda: presence('away'), apply=sender)
+        self.assertEqual(sender.call_count, 2)
+        result = self.relay(190)
         self.assertEqual(result[0].count('RECOVERED:'), 1)
         self.assertIn('White ripples', result[0])
         self.assertEqual(result[1], 0)
-        self.assertEqual(self.relay(164), ('', 0))
+        self.assertEqual(self.relay(191), ('', 0))
 
     def test_missing_watcher_reports_once_then_recovers_without_hid_from_relay(self):
         self.assertEqual(self.relay(100), ('', 0))
@@ -386,6 +396,9 @@ class NearbyGateTests(unittest.TestCase):
     """Owner-requested rule: arrival needs two distinct nearby checks; away is unchanged."""
 
     def setUp(self):
+        _idle = patch.object(away_guard, 'input_idle_seconds', return_value=999)
+        _idle.start()
+        self.addCleanup(_idle.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = cycle.Store(Path(self.temp.name) / 'runtime')
@@ -408,17 +421,37 @@ class NearbyGateTests(unittest.TestCase):
         self.mouse.assert_called_once_with('steady')
         self.display.assert_called_once_with('wake')
 
-    def test_away_applies_on_first_check_and_resets_confirmation(self):
+    def test_away_needs_six_checks_and_idle_input_then_resets_confirmation(self):
         self.step(100); self.step(103)
         self.keyboard.reset_mock(); self.mouse.reset_mock()
-        self.step(106, 'away')
+        for at in (106, 109, 112, 115, 118):
+            self.step(at, 'away')
+        self.mouse.assert_not_called()
+        self.keyboard.assert_not_called()
+        with patch.object(away_guard, 'input_idle_seconds', return_value=4):
+            self.step(121, 'away')  # Sixth check, but someone is typing.
+        self.mouse.assert_not_called()
+        self.keyboard.assert_not_called()
+        self.step(124, 'away')
         self.mouse.assert_called_once_with('off')
         self.assertEqual(self.keyboard.call_args[0][0]['effect'], 'ripples')
         self.mouse.reset_mock()
-        self.step(109)
+        self.step(127)
         self.mouse.assert_not_called()  # A lone nearby blip after away is held.
-        self.step(112)
+        self.step(130)
         self.mouse.assert_called_once_with('steady')
+
+    def test_false_away_flap_never_reaches_devices(self):
+        self.step(100); self.step(103)
+        self.keyboard.reset_mock(); self.mouse.reset_mock(); self.display.reset_mock()
+        for at in (106, 109, 112, 115, 118):
+            self.step(at, 'away')
+        self.step(121); self.step(124)
+        for at in (127, 130, 133):
+            self.step(at, 'away')
+        self.mouse.assert_not_called()
+        self.display.assert_not_called()
+        self.assertFalse(any(c.args[0].get('effect') == 'ripples' for c in self.keyboard.call_args_list))
 
     def test_failed_read_or_gap_breaks_confirmation(self):
         def broken():

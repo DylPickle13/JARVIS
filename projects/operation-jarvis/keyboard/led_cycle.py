@@ -7,6 +7,7 @@ import json
 import subprocess
 import time
 
+import away_guard
 import cycle
 
 BUSY_COOLDOWN = 60
@@ -160,7 +161,20 @@ def send(mode, deadline):
     return True
 
 
-def tick(state, faults, *, now, get_presence, apply, save, observe=None, monotonic=time.monotonic):
+def initial_away():
+    return away_guard.initial()
+
+
+def validate_away(a):
+    return away_guard.validate(a)
+
+
+AWAY_CHECKS = away_guard.AWAY_CHECKS
+
+
+def tick(state, faults, *, now, get_presence, apply, save, observe=None, monotonic=time.monotonic,
+         away=None, idle=None):
+    """`away` is the persisted confirmation counter; None disables confirmation (direct callers)."""
     state.update(validate_state(state))
     if (not cycle.finite(now)
             or any(state[k] is not None and now < state[k] for k in ('last_tick', 'last_busy'))):
@@ -180,6 +194,7 @@ def tick(state, faults, *, now, get_presence, apply, save, observe=None, monoton
             raise cycle.CycleError('presence')
     except cycle.CycleError:
         faults.add('presence')
+        away_guard.reset(away)  # Unknown/stale breaks away confirmation.
         return
     faults.discard('presence')
     if state['pending']:
@@ -199,6 +214,11 @@ def tick(state, faults, *, now, get_presence, apply, save, observe=None, monoton
             pass  # No new write while outcome/identity remain unobserved.
         return  # A later tick must obtain fresh presence before a new transition.
     target = 'on' if location == 'nearby' else 'off'
+    if away is not None:
+        if target == 'on' or state['last_mode'] == 'off':
+            away_guard.reset(away)
+        elif not away_guard.confirmed(away, now, idle):
+            return  # Unconfirmed away or recent input: strip unchanged.
     if state['last_mode'] == target:
         faults.discard('busy')  # No transition is needed; retain the cooldown across flips.
         return
@@ -235,7 +255,8 @@ def tick(state, faults, *, now, get_presence, apply, save, observe=None, monoton
     save(state)
 
 
-def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=None, observe=None):
+def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=None, observe=None,
+             idle=None):
     observe = observe or read_power
     config = store.load('led-config.json', {'enabled': False})
     if type(config) is not dict or set(config) != {'enabled'} or type(config['enabled']) is not bool:
@@ -260,8 +281,13 @@ def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=No
 
     try:
         state = validate_state(store.load('led-state.json', initial()))
-        tick(state, faults, now=now(), get_presence=get_presence, apply=diagnosed_apply,
-             save=lambda s: store.save('led-state.json', s), observe=observe)
+        away = away_guard.load(store, 'led-away.json')
+        try:
+            tick(state, faults, now=now(), get_presence=get_presence, apply=diagnosed_apply,
+                 save=lambda s: store.save('led-state.json', s), observe=observe,
+                 away=away, idle=idle)
+        finally:
+            store.save('led-away.json', away)
     except (cycle.CycleError, OSError, ValueError, TypeError, KeyError):
         faults.add('state')
     store.save('led-alerts.json', sorted(faults))

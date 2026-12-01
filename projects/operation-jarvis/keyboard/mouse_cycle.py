@@ -5,6 +5,7 @@ keyboard faults/rotation from replaying mouse writes. No timers or new daemon.
 """
 import time
 
+import away_guard
 import cycle
 import razer_bridge
 
@@ -40,7 +41,9 @@ def send(mode):
     razer_bridge.request('apply', dict(operation='effect', value=1 if mode == 'steady' else 0, y=0))
 
 
-def tick(state, faults, *, now, get_presence, apply, save, reconcile=None, monotonic=time.monotonic):
+def tick(state, faults, *, now, get_presence, apply, save, reconcile=None, monotonic=time.monotonic,
+         away=None, idle=None):
+    """`away` is the shared confirmation counter; None disables it (direct callers)."""
     state.update(validate_state(state))
     if not cycle.finite(now) or (state['last_tick'] is not None and now < state['last_tick']):
         raise cycle.CycleError('state')
@@ -60,6 +63,7 @@ def tick(state, faults, *, now, get_presence, apply, save, reconcile=None, monot
         faults.discard('presence')
     except cycle.CycleError:
         faults.add('presence')
+        away_guard.reset(away)
         return
     if state['pending']:
         faults.add('mouse')
@@ -75,6 +79,11 @@ def tick(state, faults, *, now, get_presence, apply, save, reconcile=None, monot
                 pass  # No callback-idle proof: keep waiting, never replay.
         return
     target = 'steady' if location == 'nearby' else 'off'
+    if away is not None:
+        if target == 'steady' or (state['last_mode'] == 'off' and state['succeeded']):
+            away_guard.reset(away)
+        elif not away_guard.confirmed(away, now, idle):
+            return  # Unconfirmed away or recent input: mouse light unchanged.
     if state['last_mode'] == target and state['succeeded']:
         return  # No repeated report for unchanged presence or watcher restart.
     cooldown = 3 if state['succeeded'] else 60
@@ -104,7 +113,8 @@ def tick(state, faults, *, now, get_presence, apply, save, reconcile=None, monot
     save(state)
 
 
-def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=None, reconcile=None):
+def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=None, reconcile=None,
+             idle=None):
     if reconcile is None:
         from bridge_recovery import mouse as reconcile
     if apply is None:
@@ -115,8 +125,13 @@ def run_once(store, *, now=time.time, get_presence=cycle.read_presence, apply=No
     old, faults = set(old), set(old)
     try:
         state = validate_state(store.load('mouse-state.json', initial()))
-        tick(state, faults, now=now(), get_presence=get_presence, apply=apply,
-             save=lambda s: store.save('mouse-state.json', s), reconcile=reconcile)
+        away = away_guard.load(store, 'mouse-away.json')
+        try:
+            tick(state, faults, now=now(), get_presence=get_presence, apply=apply,
+                 save=lambda s: store.save('mouse-state.json', s), reconcile=reconcile,
+                 away=away, idle=idle)
+        finally:
+            store.save('mouse-away.json', away)
     except (cycle.CycleError, OSError, ValueError, TypeError, KeyError):
         faults.add('state')
     store.save('mouse-alerts.json', sorted(faults))

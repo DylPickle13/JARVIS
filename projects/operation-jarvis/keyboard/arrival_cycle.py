@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'jarvisd'))
 from jarvisd_core import automatic_voice
+import away_guard
 import cycle
 
 BOOT = str(time.time_ns())
@@ -48,7 +49,7 @@ def dispatch(policy_revision=None):
     _worker.start()
 
 
-def run_once(store, *, get_presence, now=time.time, apply=dispatch):
+def run_once(store, *, get_presence, now=time.time, apply=dispatch, idle=None):
     try:
         if store.load('arrival-config.json', {}) != {'enabled': True}:
             return
@@ -102,7 +103,16 @@ def run_once(store, *, get_presence, now=time.time, apply=dispatch):
                  and (last_attempt is None or at - last_attempt >= GREETING_COOLDOWN))
         # A suppressed return consumes the absence too: never greet belatedly
         # just because the cooldown expires while someone stays at the desk.
-        state['awaySince'] = (since if cycle.finite(since) else at) if mode == 'away' else None
+        if mode == 'away':
+            since = since if cycle.finite(since) else at
+            # Input while "away" means the absence was false: it only counts from
+            # the later of the BLE away reading and the last keyboard/mouse input.
+            seconds = (idle or away_guard.input_idle_seconds)()
+            if seconds is not None and cycle.finite(seconds):
+                since = max(since, at - seconds)
+            state['awaySince'] = since
+        else:
+            state['awaySince'] = None
         state['lastCheck'] = at
         if greet:
             state['lastAttempt'] = at

@@ -109,7 +109,8 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(self.actions, ['lock-sleep'])
 
     def test_idle_reader_returns_finite_or_none(self):
-        value = display.input_idle_seconds()
+        import away_guard
+        value = away_guard.input_idle_seconds()
         self.assertTrue(value is None or (isinstance(value, float) and value >= 0))
 
     def test_no_startup_wake(self):

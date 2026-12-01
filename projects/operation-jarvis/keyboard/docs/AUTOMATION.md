@@ -17,6 +17,32 @@ Off. Identity, permissions and storage problems require actual repair, not a fla
 - The previous minute-based lighting job (`job_bf8f4ff68cb5`) was disabled and removed. No duplicate lighting scheduler remains.
 - The watcher was explicitly authorized by the owner. No collector/backend service or global scheduler cadence was changed; no new BLE scan or keyboard backend route was added.
 
+## Shared away guard (owner-requested 2026-12-01)
+
+False BLE "away" readings (phone advertising gaps while seated) were locking the Mac
+and switching lights off. **Every away action now uses one rule**, `away_guard.py`:
+
+- **Six consecutive fresh away checks** (about 15 s at the 3 s cadence), and
+- **no keyboard/mouse/trackpad input in the last 30 s**
+  (`CGEventSourceSecondsSinceLastEventType`, HID state, any input type).
+
+| Device | Away action guarded | Counter |
+|---|---|---|
+| Keyboard (AK820) | white ripples | `keyboard-away.json` |
+| Mouse (Razer) | logo off | `mouse-away.json` |
+| LED strip | power off | `led-away.json` |
+| Displays | lock + display sleep | `away_checks` in `display-state.json` (read by android-monitor) |
+
+An input veto keeps the count, so the action happens once input has been idle 30 s
+and presence still says away. Nearby, unknown/stale or a polling gap over 30 s resets
+the count; a repeated timestamp does not advance it. Unreadable idle time does not block. Corrupt counter files reset to zero, which only
+delays an away action. Nearby/arrival behaviour (two-check gate) is unchanged.
+Constants: `AWAY_CHECKS`, `INPUT_GUARD_SECONDS`, `MAX_GAP` in `away_guard.py`.
+
+The **arrival greeting** uses the same input signal: an absence only counts from
+the later of the BLE away reading and the last input, so input during a false away
+prevents a "Welcome back, sir" while seated. Its 30 s absence rule is unchanged.
+
 ## Behavior
 
 The watcher calls the existing authenticated `presence/status.py` client once per pass, runs the four independent device controllers concurrently, sleeps three seconds after every controller has finished, and repeats. Slow requests still extend the interval; there is no overlapping/catch-up loop. No model calls are involved.
@@ -56,14 +82,14 @@ arrival timing; a real walk-away/return acceptance test remains owner-controlled
 
 - **Two-check arrival (all controllers):** the watcher needs two distinct consecutive fresh basement `nearby` checks, at most 15 seconds apart, before keyboard, mouse, LED strip, monitor wake or arrival notices act. A first `nearby` after away, unknown/failed presence, a gap or a fresh gate holds every controller untouched for that pass (heartbeat stays healthy). Away and failed readings are unchanged and pass through immediately; a held lone `nearby` does not reset the monitor's six-check departure count. State: private `presence-gate.json`; corrupt state fails closed to one extra hold.
 - **Either device nearby:** confirmed basement `nearby` resumes randomly selected liked effects, white `#FFFFFF`, highest brightness, medium speed. Ordinary effect changes remain at least 60 seconds apart, excluding presence transitions. Do not repeat the last successful coloured rotation effect.
-- **Both away:** first fresh basement `away` report applies **`ripples`, `#FFFFFF`, `highest`, `medium`, `left_to_right`** once. Repeated away checks and watcher restarts do not resend a successful away profile. Black RGB is no longer the requested away behavior.
+- **Both away:** once the shared away guard confirms (six checks + 30 s input idle), applies **`ripples`, `#FFFFFF`, `highest`, `medium`, `left_to_right`** once. Repeated away checks and watcher restarts do not resend a successful away profile. Black RGB is no longer the requested away behavior.
 - The collector's **10-second nearby hold remains unchanged**, plus up to roughly three seconds publishing latency. The watcher reacts within a few seconds of a fresh backend transition under normal conditions. This is not literally instant departure detection.
 - The old extra two-check keyboard debounce is bypassed by the watcher. Arrival/away transitions can send a report between minute-spaced rotations; a three-second minimum spacing still prevents overlapping/catch-up bursts.
 - Unknown, stale, invalid, missing or failed presence leaves lighting unchanged. A valid sample must have `stale: false`, age 0–15 seconds; age is rechecked immediately before sending after state persistence. Other-room estimates never override basement.
 - BLE proximity is an estimate, not proof of human location. Devices left behind can retain nearby; radio dropouts can cause false departures.
 - `away_applied` and `last_effect` are last successful requests, **not lighting readback**. Manual/external changes are not detected.
 - Keyboard `breath` remains one of the nine liked effects, per the owner's clarification.
-- **Mouse nearby → steady; away → off. Never breathing.** `mouse_cycle.py` allowlists only these two effects. The owner's default mouse brightness is **20%**, applied and acknowledged via the bridge. Presence transitions preserve that brightness; they leave DPI and polling untouched. Brightness is not reasserted on every poll or verified across power loss. No repeated command for unchanged presence or a watcher restart; a fresh presence transition can send one command after the three-second cooldown. Unknown/stale presence leaves the mouse unchanged.
+- **Mouse nearby → steady; away → off. Never breathing.** `mouse_cycle.py` allowlists only these two effects. The owner's default mouse brightness is **20%**, applied and acknowledged via the bridge. Presence transitions preserve that brightness; they leave DPI and polling untouched. Brightness is not reasserted on every poll or verified across power loss. No repeated command for unchanged presence or a watcher restart; a fresh presence transition can send one command after the three-second cooldown. Unknown/stale presence leaves the mouse unchanged. Away → off waits for the shared away guard.
 - Mouse and keyboard use separate persisted state/faults and separate daemon journals. A keyboard command failure does not prevent a fresh, safe mouse update. The snapshot's age includes fetch latency and elapsed worker time; each controller refuses a snapshot that has aged out. The mouse no longer waits for keyboard completion.
 
 ## Mac arrival greeting
@@ -109,8 +135,13 @@ this same watcher and shared basement snapshot. Enabled on this installation by
 owner request. The current one-minute scheduler job is named **Computer presence**
 (`job_2cce9751d483`); it remains an alert relay, not a second controller.
 
-- Fresh nearby requests on; fresh away requests off. No extra away debounce beyond
-  the existing basement presence policy. Unknown/stale leaves the strip unchanged.
+- Fresh nearby requests on. Fresh away requests off only after **six consecutive fresh
+  away checks** (about 15 s; owner-requested 2026-12-01, `AWAY_CHECKS` in `led_cycle.py`)
+  **and** no keyboard/mouse input in the last **30 s** (the same guard as the display lock;
+  a veto keeps the count, unreadable idle time does not block). Nearby, unknown/stale or a
+  polling gap over 30 s resets the count. The counter lives in private `led-away.json`
+  (`{"checks", "last"}`; corrupt resets to zero, which only delays power-off). Unknown/stale
+  leaves the strip unchanged.
 - Only power is changed; colour and brightness are not set by this automation.
 - A successful transition is not repeated on unchanged presence or watcher restart.
   Manual overrides persist until the next presence transition.

@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 import cycle
 import display_cycle
+import away_guard
 import led_cycle
 import mouse_cycle
 import watch
@@ -16,9 +17,9 @@ from test_cycle import presence
 
 class ParallelWatchTests(unittest.TestCase):
     def setUp(self):
-        patcher = patch.object(display_cycle, 'input_idle_seconds', return_value=999)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        _idle = patch.object(away_guard, 'input_idle_seconds', return_value=999)
+        _idle.start()
+        self.addCleanup(_idle.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = cycle.Store(Path(self.temp.name) / 'runtime')

@@ -15,6 +15,7 @@ import tempfile
 import time
 
 import ajazz
+import away_guard
 import bridge_client
 
 ROOT = Path(__file__).resolve().parent
@@ -176,8 +177,12 @@ def send(config):
 
 
 def tick(state, faults, *, now, get_presence, get_preferences, apply, save, choose=random.choice,
-         responsive=False, on_error=lambda exc: None, reconcile=None):
-    """Injected dependencies allow tests without HTTP/HID. Mutates state under one lock."""
+         responsive=False, on_error=lambda exc: None, reconcile=None, away=None, idle=None):
+    """Injected dependencies allow tests without HTTP/HID. Mutates state under one lock.
+
+    `away` is the shared away-confirmation counter (6 checks + 30 s input guard);
+    None disables it for direct callers.
+    """
     state.update(validate_state(state))
     if not finite(now):
         raise CycleError('state')
@@ -202,6 +207,7 @@ def tick(state, faults, *, now, get_presence, get_preferences, apply, save, choo
         faults.discard('presence')
     except CycleError as exc:
         on_error(exc)
+        away_guard.reset(away)
         state.update(near_count=0, away_count=0, mode='paused')
         faults.add('presence')
         save(state)
@@ -226,15 +232,20 @@ def tick(state, faults, *, now, get_presence, get_preferences, apply, save, choo
     if going_away:
         state.update(near_count=0, away_count=min(2, state['away_count'] + 1))
         if state['away_applied']:
+            away_guard.reset(away)
             state['mode'] = 'away'
             save(state)
             return  # Already applied for this away period; do not repeat it.
+        if away is not None and not away_guard.confirmed(away, now, idle):
+            save(state)
+            return  # Unconfirmed away or recent input: lighting unchanged.
         if not responsive and state['away_count'] < 2:
             state['mode'] = 'debouncing'
             save(state)
             return
         config = dict(AWAY)
     else:
+        away_guard.reset(away)
         state.update(away_count=0, near_count=min(2, state['near_count'] + 1))
         if not responsive and state['near_count'] < 2:
             state['mode'] = 'debouncing'
@@ -348,7 +359,8 @@ def record_error(store, exc, at):
         store.save('last-command-error.json', entry)
 
 
-def run_once(store, *, now=time.time, get_presence=read_presence, apply=send, responsive=False, reconcile=None):
+def run_once(store, *, now=time.time, get_presence=read_presence, apply=send, responsive=False, reconcile=None,
+             idle=None):
     if reconcile is None:
         from bridge_recovery import keyboard as reconcile
     old = store.load('alerts.json', [])
@@ -363,9 +375,14 @@ def run_once(store, *, now=time.time, get_presence=read_presence, apply=send, re
                 return preferences((ROOT / 'liked-effects.md').read_text())
             except OSError:
                 raise CycleError('preferences') from None
-        tick(state, faults, now=now(), get_presence=get_presence, get_preferences=get_preferences,
-             apply=apply, save=lambda s: store.save('state.json', s), responsive=responsive,
-             on_error=lambda exc: record_error(store, exc, now()), reconcile=reconcile)
+        away = away_guard.load(store, 'keyboard-away.json')
+        try:
+            tick(state, faults, now=now(), get_presence=get_presence, get_preferences=get_preferences,
+                 apply=apply, save=lambda s: store.save('state.json', s), responsive=responsive,
+                 on_error=lambda exc: record_error(store, exc, now()), reconcile=reconcile,
+                 away=away, idle=idle)
+        finally:
+            store.save('keyboard-away.json', away)
     except (CycleError, OSError, ValueError, TypeError, KeyError):
         faults.add('state')
     output, code = alert_transition(old, faults, state.get('mode', 'paused'))
