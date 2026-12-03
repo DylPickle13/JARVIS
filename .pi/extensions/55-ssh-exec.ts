@@ -6,6 +6,7 @@ import { join, posix as pathPosix } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 
 import { createHeadlessTerminal, spawnSshPty, terminalScreen, type IPty, type Terminal } from "./lib/ssh-pty";
@@ -895,23 +896,20 @@ export default function registerSsh(pi: ExtensionAPI) {
       "Do not change long-running remote services without sir's explicit request.",
     ],
     parameters: Type.Object({
-      action: Type.Optional(Type.Union([
-        Type.Literal("exec"), Type.Literal("start"), Type.Literal("input"), Type.Literal("read"),
-        Type.Literal("resize"), Type.Literal("signal"), Type.Literal("close"), Type.Literal("list"),
-      ], { description: "SSH action. Defaults to exec." })),
-      host: Type.Optional(Type.String({ description: `Trusted remote alias; required unless JARVIS_SSH_DEFAULT_HOST is explicitly set. Allowed: ${HOST_ALIASES_DESCRIPTION}.` })),
-      command: Type.Optional(Type.String({ description: "Unrestricted remote command. Required for exec/start." })),
-      cwd: Type.Optional(Type.String({ description: "Remote working directory. Defaults to the host's configured defaultCwd and must stay inside configured allowedCwdPrefixes." })),
-      timeoutSeconds: Type.Optional(Type.Number({ description: "Optional command/session lifetime in seconds. If omitted, no execution timeout is applied." })),
-      dryRun: Type.Optional(Type.Boolean({ description: "Resolve an exec/start request without executing it." })),
-      pty: Type.Optional(Type.Boolean({ description: "For action exec in local TUI only: attach the real terminal using ssh -tt." })),
-      sessionId: Type.Optional(Type.String({ description: "Interactive session ID returned by action start." })),
-      input: Type.Optional(Type.String({ description: "Raw text/escape input for action input. Preserved exactly." })),
-      key: Type.Optional(Type.String({ description: "Named key for action input, e.g. ENTER, CTRL_C, ESC, UP, LEFT." })),
-      cols: Type.Optional(Type.Number({ description: "PTY columns for start/resize (1-1000)." })),
-      rows: Type.Optional(Type.Number({ description: "PTY rows for start/resize (1-1000)." })),
-      signalName: Type.Optional(Type.String({ description: "Signal for signal/close. signal defaults SIGINT; close defaults SIGHUP." })),
-      consume: Type.Optional(Type.Boolean({ description: "For read: consume pending output (default true); false returns retained output." })),
+      action: Type.Optional(StringEnum(["exec", "start", "input", "read", "resize", "signal", "close", "list"], { description: "Default exec." })),
+      host: Type.Optional(Type.String({ description: "Alias; required unless JARVIS_SSH_DEFAULT_HOST is set." })),
+      command: Type.Optional(Type.String({ description: "Required for exec/start." })),
+      cwd: Type.Optional(Type.String({ description: "Remote dir; default host defaultCwd; must stay in allowedCwdPrefixes." })),
+      timeoutSeconds: Type.Optional(Type.Number({ description: "Lifetime; none if omitted." })),
+      dryRun: Type.Optional(Type.Boolean({ description: "Resolve exec/start without running." })),
+      pty: Type.Optional(Type.Boolean({ description: "exec in local TUI only: ssh -tt." })),
+      sessionId: Type.Optional(Type.String({ description: "From start." })),
+      input: Type.Optional(Type.String({ description: "Raw text/escapes for input; preserved." })),
+      key: Type.Optional(Type.String({ description: "Named key for input, e.g. ENTER, CTRL_C, UP." })),
+      cols: Type.Optional(Type.Number({ description: "PTY size for start/resize (1-1000)." })),
+      rows: Type.Optional(Type.Number({ description: "PTY size for start/resize (1-1000)." })),
+      signalName: Type.Optional(Type.String({ description: "signal default SIGINT; close default SIGHUP." })),
+      consume: Type.Optional(Type.Boolean({ description: "read: consume pending output (default true)." })),
     }),
     async execute(_toolCallId, rawParams, signal, onUpdate, ctx) {
       return executeSsh(pi, rawParams as SshParams, signal, onUpdate, ctx);

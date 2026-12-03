@@ -10,7 +10,8 @@ type CanonicalToolGroup =
   | "cron"
   | "browser"
   | "reaper"
-  | "apple_notes";
+  | "apple_notes"
+  | "maps";
 type ToolGroup = CanonicalToolGroup | "all";
 type ConcreteToolGroup = CanonicalToolGroup;
 type GuidanceGroup = ConcreteToolGroup;
@@ -21,15 +22,11 @@ const ALWAYS_ON_TOOLS = [
   "edit",
   "write",
   "grep",
-  "find",
-  "ls",
   "ssh",
   "web_search",
   "fetch_content",
   "get_search_content",
-  "maps",
   "notify",
-  "intercom",
   "load_tools",
 ] as const;
 
@@ -61,6 +58,7 @@ const TOOL_GROUPS: Record<ConcreteToolGroup, readonly string[]> = {
     "apple_notes_update",
     "apple_notes_delete",
   ],
+  maps: ["maps"],
 };
 
 const GROUP_SUMMARIES: Record<ConcreteToolGroup, string> = {
@@ -72,11 +70,12 @@ const GROUP_SUMMARIES: Record<ConcreteToolGroup, string> = {
   reaper: "live REAPER on mac-mini-16; inline Lua",
   browser: "visible Chrome for rendered/interactive web",
   apple_notes: "Apple Notes read/write; iCloud default",
+  maps: "Google Maps places/addresses/directions/travel time",
 };
 
 const GROUP_NAMES = Object.keys(TOOL_GROUPS) as ConcreteToolGroup[];
 const LOADABLE_GROUPS_TEXT = `${GROUP_NAMES.map((name) => `${name}=${GROUP_SUMMARIES[name]}`).join("; ")}; all=all loadable groups`;
-const BASELINE_TOOLS_TEXT = "coding, ssh, web_search/fetch_content/get_search_content, maps, notify";
+const BASELINE_TOOLS_TEXT = "coding, ssh, web_search/fetch_content/get_search_content, notify";
 const LOAD_TOOLS_DESCRIPTION = `Activate optional tools for this session by exact group name: ${LOADABLE_GROUPS_TEXT}.`;
 const LOAD_TOOLS_PROMPT_SNIPPET = "Activate optional tool groups; see its schema for group names.";
 
@@ -156,6 +155,15 @@ const GROUP_GUIDANCE: Record<GuidanceGroup, { skill: string; lines: readonly str
       "Use `apple_notes_read` before updating or deleting when the note id is unknown. Prefer stable note ids over title fallbacks; ambiguous titles fail safely.",
       "`apple_notes_update` requires an explicit `mode`: `replace` preserves the title and replaces the body; `append` adds plaintext after the current note.",
       "`apple_notes_delete` moves the note to Recently Deleted. It requires confirmation, and UI-capable sessions show an additional confirmation dialog.",
+    ],
+  },
+  maps: {
+    skill: "Google Maps",
+    lines: [
+      "Use `maps` for Google Maps/location questions. It has exactly one parameter: query.",
+      "Pass the natural-language request unchanged when possible; the tool chooses place search, geocoding, or Routes API.",
+      "Ambiguous local searches (e.g. 'coffee near me') use configured context; default Pickering, Ontario, Canada.",
+      "Do not pass API keys or hidden location details in query. If configuration is missing, tell sir to set GOOGLE_MAPS_API_KEY in .env.",
     ],
   },
   browser: {
@@ -307,7 +315,7 @@ export default function lazyTools(pi: ExtensionAPI) {
     description: LOAD_TOOLS_DESCRIPTION,
     promptSnippet: LOAD_TOOLS_PROMPT_SNIPPET,
     promptGuidelines: [
-      "Load groups before use: REAPER => `reaper`, then `reaper_lua` (inline Lua only); GitHub/gh => `github`, then `github_cli` (never bash gh); Apple Notes => `apple_notes`, then exact `apple_notes_*` tools; Google => `google`. Local git => bash. Home controls/security/status/sensors/door protocols, including explanations => immediately load `operation_jarvis`; prefer its tools for routine device operations. Owner-requested standalone CLI diagnosis/commissioning is allowed with existing confirmation, identity, locking, privacy and unknown-write safeguards intact; the D235 quick-response upload guard is owner-removed, so a new add may proceed after an unknown outcome. Files/shell/SSH/web remain allowed for JARVIS integration diagnosis/maintenance. Never bypass safety gates or claim actions without tool results.",
+      "Load groups before use: REAPER => `reaper`, then `reaper_lua` (inline Lua only); GitHub/gh => `github`, then `github_cli` (never bash gh); Apple Notes => `apple_notes`, then exact `apple_notes_*` tools; Google => `google`; Maps/places/directions => `maps`. Local git => bash. Home controls/security/status/sensors/door protocols, including explanations => immediately load `operation_jarvis`; prefer its tools for routine device operations. Owner-requested standalone CLI diagnosis/commissioning is allowed with existing confirmation, identity, locking, privacy and unknown-write safeguards intact; the D235 quick-response upload guard is owner-removed, so a new add may proceed after an unknown outcome. Files/shell/SSH/web remain allowed for JARVIS integration diagnosis/maintenance. Never bypass safety gates or claim actions without tool results.",
       "Scheduled-job existence/list/check => load `cron`, call `jarvis_cron` first; no file search or OS crontab unless explicitly OS cron/launchd.",
       "Keep pi-web-access descriptions/parameters/defaults stock. Load `browser` without asking for open/use/check, rendered/interactive/logged-in/JS/forms/uploads/downloads/screenshots/web-apps; ask before private/account/purchase/destructive/submit.",
       "Use returned schemas/playbooks, not guessed shell substitutes or unavailable/excluded tools. Auto-loading, when supported, retains safety checks and executes calls once.",

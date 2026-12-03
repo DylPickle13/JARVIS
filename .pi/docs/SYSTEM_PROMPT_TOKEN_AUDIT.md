@@ -9,7 +9,30 @@ lifecycle before attributing a miss to provider routing.
 
 Use this guide to see how much of a Pi request comes from instructions, tool schemas, and conversation text. Run payload captures only in an isolated development checkout: the temporary extension deliberately stops Pi before sending the request.
 
-## Latest offline wording audit
+## Latest Claude audit (exact provider tokens)
+
+Measured with Anthropic `count_tokens` on captured first-turn requests
+(`anthropic/claude-opus-5-5`, OAuth, message `hi`):
+
+| Step | Total | System | Tools |
+|---|---:|---:|---:|
+| Baseline | 10,945 | 2,779 | 8,156 (16 tools) |
+| Uninstalled `pi-intercom`; `find`/`ls` off | 8,229 | 2,405 | 5,814 (13) |
+| `maps` lazy group; terse `ssh` schema | 7,602 | 2,176 | 5,416 (12) |
+
+Tool counts include ~286 tokens of fixed Anthropic tool-use overhead.
+
+**Claude caveat:** `pi-anthropic-oauth-ios3` never calls `onPayload`, so
+`before_provider_request` does not fire. On Claude, `98-slim-provider-payload.ts`
+only compacts prompt sections (`before_agent_start`); its tool-description
+overrides and schema stripping do not apply. We intentionally do not patch
+the OAuth package; slim JARVIS-owned tools at their source instead. Method B's
+hook capture likewise fails on Claude — capture with a temporary extension
+that wraps `globalThis.fetch`, writes the `anthropic.com/.../messages` body,
+and exits 42. A copied checkout must be run with `pi -p --approve` (project
+trust) and needs `projects/operation-jarvis/voice/APPEND_SYSTEM.md`.
+
+## Earlier offline wording audit
 
 The 2026-10-04 shortening pass preserved the local facts, owner-directed Intercom
 policy, browser/SSH/privacy safeguards, and editing rules. It changed the local

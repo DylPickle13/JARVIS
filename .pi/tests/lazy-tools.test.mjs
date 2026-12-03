@@ -11,7 +11,7 @@ import { jiti } from './helpers/pi-import.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const imported = await jiti.import(join(root, '.pi/extensions/99-lazy-tools.ts'));
 const registerLazy = imported.default || imported;
-const groups = ['memory', 'operation_jarvis', 'github', 'google', 'cron', 'reaper', 'browser', 'apple_notes'];
+const groups = ['memory', 'operation_jarvis', 'github', 'google', 'cron', 'reaper', 'browser', 'apple_notes', 'maps'];
 const optionalNames = [
   'memory', 'operation_jarvis_presence', 'operation_jarvis_plugs', 'operation_jarvis_purifier',
   'operation_jarvis_media', 'operation_jarvis_security', 'operation_jarvis_automations',
@@ -19,13 +19,13 @@ const optionalNames = [
   'browser_status', 'browser_open', 'browser_screenshot', 'browser_click', 'browser_type',
   'browser_upload', 'browser_key', 'browser_scroll', 'browser_wait', 'browser_extract',
   'browser_tabs', 'browser_close', 'apple_notes_search', 'apple_notes_read',
-  'apple_notes_write', 'apple_notes_update', 'apple_notes_delete',
+  'apple_notes_write', 'apple_notes_update', 'apple_notes_delete', 'maps',
 ];
 
 // Registration and activation only: no real optional tool, model or device runs.
 function fixture() {
   const tools = new Map([...['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'ssh',
-    'web_search', 'fetch_content', 'get_search_content', 'maps', 'notify', 'intercom', 'codemode'], ...optionalNames]
+    'web_search', 'fetch_content', 'get_search_content', 'notify', 'intercom', 'codemode'], ...optionalNames]
     .map(name => [name, { name }]));
   const handlers = new Map(), commands = new Map(), messages = [];
   let active = [...tools.keys()];
@@ -67,25 +67,18 @@ test('intentional notify stays in the baseline after startup and reset', async (
   assert(pi.getActiveTools().includes('notify'));
 });
 
-test('intercom stays callable after startup and reset without loading optional groups', async () => {
+test('retired baseline tools stay inactive after startup and reset', async () => {
   const { pi, commands } = fixture();
-  assert(pi.getActiveTools().includes('intercom'));
+  for (const name of ['intercom', 'find', 'ls']) assert(!pi.getActiveTools().includes(name));
   for (const name of optionalNames) assert(!pi.getActiveTools().includes(name));
   await commands.get('reset-tools').handler('', { ui: { notify: () => {} } });
-  assert(pi.getActiveTools().includes('intercom'));
-});
-
-test('baseline remains valid when intercom is not installed', async () => {
-  const { pi, commands } = fixture();
-  const allTools = pi.getAllTools;
-  pi.getAllTools = () => allTools().filter(tool => tool.name !== 'intercom');
-  await commands.get('reset-tools').handler('', { ui: { notify: () => {} } });
-  assert(!pi.getActiveTools().includes('intercom'));
+  for (const name of ['intercom', 'find', 'ls']) assert(!pi.getActiveTools().includes(name));
+  assert(pi.getActiveTools().includes('grep'));
   assert(pi.getActiveTools().includes('notify'));
   assert(pi.getActiveTools().includes('codemode'));
 });
 
-test('loader advertises only the eight supported groups', () => {
+test('loader advertises only the nine supported groups', () => {
   const { loader } = fixture();
   for (const group of groups) assert(loader.description.includes(`${group}=`));
   assert(!/code_docs|code_search/.test(loader.description));
@@ -148,4 +141,15 @@ test('settings template disables only unused built-ins through the real resource
   await resourceLoader.reload();
   assert.deepEqual(resourceLoader.getExtensions().errors, []);
   assert.deepEqual(loaded.sort(), ['codemode', 'tool-search']);
+});
+
+test('maps is lazy and loads through its group', async () => {
+  const { pi, loader } = fixture();
+  assert(!pi.getActiveTools().includes('maps'));
+  assert.match(loader.description, /maps=Google Maps/);
+  assert.match(loader.promptGuidelines.join('\n'), /Maps\/places\/directions => `maps`/);
+  const result = await loader.execute('inert', { groups: ['maps'] });
+  assert(pi.getActiveTools().includes('maps'));
+  assert.match(resultText(result), /default Pickering, Ontario, Canada/);
+  assert.match(resultText(result), /GOOGLE_MAPS_API_KEY/);
 });

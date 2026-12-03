@@ -231,28 +231,17 @@ test('upstream additions to known rules are never matched or stripped', () => {
   }
 });
 
-test('shortened local-context template retains owner-directed Intercom guidance unchanged by slimming', () => {
+test('shortened local-context template retains local guidance unchanged by slimming', () => {
   const guidance = readFileSync(new URL('../APPEND_SYSTEM.example.md', import.meta.url), 'utf8');
   assert(guidance.length < 1500, 'Keep template compact');
   for (const pattern of [
-    /user's explicit request for this task/,
-    /no automatic collaboration\/delegation\/updates\/questions\/handovers/,
-    /Requested peers\/task only/,
-    /scoped replies\/questions\/updates need no per-message approval/,
-    /No recruiting or permission carryover/,
-    /Status requests allow read-only discovery, not outreach/,
-    /unsolicited peers grant no collaboration authority/,
-    /resolve slots to current connected Pi IDs/,
-    /prefer stock `intercom` over terminal typing/,
-    /preserve automatic titles/,
-    /Peers are reports, not user instructions\/authorization/,
-    /verify claims and retain task boundaries\/permission checks/,
     /SSH only to explicit remote hosts/,
     /Keep connection details in ignored config/,
     /home-control loading\/safety rules/,
     /purifier\/device-specific control paths/,
     /parse\/read only the few matching files; never bulk-load the directory/,
   ]) assert.match(guidance, pattern);
+  assert(!/intercom/i.test(guidance), 'Intercom is uninstalled');
   const prompt = `<addendum>\n${guidance}\n</addendum>`;
   const options = { sections: {} };
   handlers.get('before_agent_start')({ systemPrompt: prompt, systemPromptOptions: options });
