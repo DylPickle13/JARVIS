@@ -33,6 +33,11 @@ const qwen38 = (id: string): ChatModel => ({
 		},
 	},
 });
+// Qwen4 template accepts only xhigh/high/low/off; map Pi levels onto those.
+const qwen4 = (id: string): ChatModel => ({
+	...qwen38(id),
+	thinkingLevelMap: { minimal: "low", low: "low", medium: "high", high: "high", xhigh: "xhigh", max: null },
+});
 
 // Verified request-shaping overrides; limits are offline/first-run fallbacks.
 export const OMLX_PROVIDER_SEEDS: ProviderSeed[] = [
@@ -50,6 +55,6 @@ export const OMLX_PROVIDER_SEEDS: ProviderSeed[] = [
 		apiKeyEnvKeys: ["OMLX_64_API_KEY", "OMLX_API_KEY", "JARVIS_VOICE_API_KEY"],
 		adminSessionEnvKeys: ["OMLX_64_ADMIN_SESSION"],
 		defaultBaseUrl: "http://127.0.0.1:8000/v1",
-		models: [qwen38("Qwen3.8-27B-4bit"), qwen38("Qwen3.8-27B-Uncensored-MLX-4bit"), qwen("Qwen3.6-35B-A3B-4bit", 262144)],
+		models: [qwen38("Qwen3.8-27B-4bit"), qwen38("Qwen3.8-27B-Uncensored-MLX-4bit"), qwen4("Qwen4-35B-A3B-4bit")],
 	},
 ];

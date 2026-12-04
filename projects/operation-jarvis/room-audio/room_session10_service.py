@@ -27,7 +27,7 @@ def pi_command(session_file, config):
     # the historical runtime/system.md snapshot or the standalone voice policy.
     return shlex.join([str(ROOT / '.pi/scripts/pi-cli'), '--tui-mode', 'regular',
         '--session', str(session_file), '--model', config['model'],
-        '--thinking', config.get('thinking', 'high')])
+        '--thinking', config.get('thinking', 'xhigh')])
 
 
 def main():
