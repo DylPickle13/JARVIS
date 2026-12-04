@@ -36,6 +36,7 @@ const qwen38 = (id: string): ChatModel => ({
 // Qwen4 template accepts only xhigh/high/low/off; map Pi levels onto those.
 const qwen4 = (id: string): ChatModel => ({
 	...qwen38(id),
+	contextWindow: 524288, // offline fallback; live oMLX max_context_window wins
 	thinkingLevelMap: { minimal: "low", low: "low", medium: "high", high: "high", xhigh: "xhigh", max: null },
 });
 
