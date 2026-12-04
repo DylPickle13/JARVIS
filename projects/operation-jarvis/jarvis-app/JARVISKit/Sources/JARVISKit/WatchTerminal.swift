@@ -1323,6 +1323,43 @@ public enum WatchTerminalANSIParser {
         }
         guard !cells.isEmpty else { return [[]] }
 
+        // Pi pads tool, compaction, and other boxed rows to the full PTY width
+        // with background-coloured spaces. When that pane is wider than the
+        // Watch, those padding cells must not wrap: a 61-cell box row on a
+        // 58-cell Watch would otherwise become a full bar plus a 3-cell stub,
+        // rendering the box as a striped comb. Strip the padding and refill
+        // each visual row to the Watch width with the same style instead.
+        var fillStyle: WatchTerminalANSIStyle?
+        if cells.count > columns,
+           let last = cells.last,
+           last.character.isWhitespace {
+            let style = last.style
+            var paddingStart = cells.count
+            while paddingStart > 0,
+                  cells[paddingStart - 1].character.isWhitespace,
+                  cells[paddingStart - 1].style == style {
+                paddingStart -= 1
+            }
+            cells.removeSubrange(paddingStart...)
+            fillStyle = style
+        }
+        func isBreakable(_ cell: Cell) -> Bool {
+            guard cell.character.isWhitespace, !cell.style.inverse else { return false }
+            return cell.style.background == .default
+                || cell.style.background == fillStyle?.background
+        }
+        func filled(_ row: [WatchTerminalANSISpan]) -> [WatchTerminalANSISpan] {
+            guard let fillStyle else { return row }
+            let used = row.reduce(0) { $0 + $1.text.count }
+            guard used < columns else { return row }
+            let padding = String(repeating: " ", count: columns - used)
+            if let last = row.last, last.style == fillStyle {
+                return Array(row.dropLast()) + [WatchTerminalANSISpan(text: last.text + padding, style: fillStyle)]
+            }
+            return row + [WatchTerminalANSISpan(text: padding, style: fillStyle)]
+        }
+        guard !cells.isEmpty else { return [filled([])] }
+
         let dividerCharacters = CharacterSet(charactersIn: "-_=~─━═")
         if cells.count > columns,
            cells.allSatisfy({ cell in
@@ -1354,26 +1391,20 @@ public enum WatchTerminalANSIParser {
             let candidate = cells.prefix(columns)
             let lowerBound = max(1, columns / 2)
             let breakIndex = candidate.indices.reversed().first { index in
-                index >= lowerBound
-                    && candidate[index].character.isWhitespace
-                    && candidate[index].style.background == .default
-                    && !candidate[index].style.inverse
+                index >= lowerBound && isBreakable(candidate[index])
             }
             if let breakIndex {
-                output.append(spans(from: cells[..<breakIndex]))
+                output.append(filled(spans(from: cells[..<breakIndex])))
                 cells.removeFirst(breakIndex + 1)
-                while let first = cells.first,
-                      first.character.isWhitespace,
-                      first.style.background == .default,
-                      !first.style.inverse {
+                while let first = cells.first, isBreakable(first) {
                     cells.removeFirst()
                 }
             } else {
-                output.append(spans(from: cells.prefix(columns)))
+                output.append(filled(spans(from: cells.prefix(columns))))
                 cells.removeFirst(columns)
             }
         }
-        output.append(spans(from: cells[...]))
+        output.append(filled(spans(from: cells[...])))
         return output
     }
 

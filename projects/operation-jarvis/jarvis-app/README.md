@@ -2,6 +2,21 @@
 
 **Native clients for a Mac-hosted AI workspace and connected-device controls.**
 
+## Watch terminal box rendering — build 271 installed on both devices
+
+**271 installed once and launched once on iPhone and Watch, independently
+version/process verified at 21:47 EDT, December 3, 2026.** Pi's tool-call and
+compaction boxes rendered on the Watch as striped “combs”: Pi pads every box row
+to the full PTY width with background-coloured spaces, and the Watch wrapper
+would not break or trim them, so a slightly-too-wide row became a full bar plus
+a few-cell stub. Box padding now collapses to exactly the Watch width, text inside
+boxes word-wraps, and the background stays solid. See
+[watch terminal wrapping](docs/watch-terminal-wrapping.md#padded-pi-box-rows--build-271)
+and [operations](docs/operations.md#watch-terminal-box-rendering--build-271-installed-on-both-devices),
+including the Xcode 27 Watch re-pairing procedure that deployment required.
+Exact signed **270** (quota states, see
+[provider quotas](../docs/provider-quotas.md)) is retained for rollback.
+
 ## Audit remediation — build 268 installed on both devices
 
 **268 is installed and independently verified on iPhone and Watch**, with final

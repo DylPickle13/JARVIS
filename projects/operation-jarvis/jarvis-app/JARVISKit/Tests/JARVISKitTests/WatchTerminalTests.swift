@@ -115,6 +115,53 @@ final class WatchTerminalTests: XCTestCase {
         XCTAssertEqual(editor[0].style.foreground, parsed[0][0].style.foreground)
     }
 
+    func testPaddedPiBoxRowsDoNotWrapIntoStripedStubs() {
+        // Shape of Pi's compaction/tool boxes from `tmux capture-pane -e -N`:
+        // every row is padded to the full PTY width with background spaces.
+        for paneColumns in [61, 172] {
+            func pad(_ visible: Int) -> String { String(repeating: " ", count: paneColumns - visible) }
+            let label = " \u{1b}[1m\u{1b}[38;2;167;152;215m[compaction]\u{1b}[0m\u{1b}[48;2;58;48;85m"
+            let body = " \u{1b}[38;2;157;165;169mCompacted from 201,914 tokens (ctrl+o to expand)\u{1b}[39m"
+            let parsed = WatchTerminalANSIParser.parse(lines: [
+                "\u{1b}[48;2;58;48;85m" + pad(0),
+                label + pad(13),
+                pad(0),
+                body + pad(49),
+                pad(0),
+                "\u{1b}[49m",
+            ])
+            let boxBackground = parsed[0][0].style.background
+            let wrapped = WatchTerminalANSIParser.wrapped(lines: Array(parsed.prefix(5)), displayColumns: 58)
+
+            XCTAssertEqual(wrapped.count, 5, "One visual row per box row at \(paneColumns) columns")
+            for row in wrapped {
+                XCTAssertEqual(row.reduce(0) { $0 + $1.text.count }, 58)
+                XCTAssertTrue(row.allSatisfy { $0.style.background == boxBackground })
+            }
+            XCTAssertEqual(
+                wrapped[3].map(\.text).joined().trimmingCharacters(in: .whitespaces),
+                "Compacted from 201,914 tokens (ctrl+o to expand)"
+            )
+        }
+    }
+
+    func testLongTextInsidePaddedBoxWordWrapsAndKeepsBackgroundFilled() {
+        let text = " $ cd /tmp && for s in sessions; do capture the pane and grep it; done"
+        let parsed = WatchTerminalANSIParser.parse(lines: [
+            "\u{1b}[48;2;52;56;58m" + text + String(repeating: " ", count: 172 - text.count),
+        ])
+        let wrapped = WatchTerminalANSIParser.wrapped(lines: parsed, displayColumns: 40)
+        let rows = wrapped.map { $0.map(\.text).joined() }
+
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(rows.allSatisfy { $0.count == 40 })
+        XCTAssertEqual(
+            rows.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " "),
+            text.trimmingCharacters(in: .whitespaces)
+        )
+        XCTAssertTrue(wrapped.flatMap { $0 }.allSatisfy { $0.style == parsed[0][0].style })
+    }
+
     func testMirrorColumnsFitWatchWidthWhenDesktopPaneHitsFontFloor() {
         for width in [140.0, 156.0, 176.0, 190.0] {
             for terminalColumns in [48, 80, 132, 172, 200] {

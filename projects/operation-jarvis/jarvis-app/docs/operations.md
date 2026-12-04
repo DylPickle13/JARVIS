@@ -1,5 +1,56 @@
 # Native app build and operations
 
+## Watch terminal box rendering — build 271 installed on both devices
+
+Owner request **“please deploy the fix”**. Build **271** is exact build-270 frozen
+source plus four files: `WatchTerminal.swift`, `WatchTerminalTests.swift`,
+`project.yml` and `project.pbxproj` (version bump). See
+[the diagnosis and fix](watch-terminal-wrapping.md#padded-pi-box-rows--build-271).
+
+Frozen validation passed **220 native tests, 391 shared cases (3 expected skips),
+46 terminal tests, the artwork checks, the watchOS simulator build and the signed
+Release archive**. The existing Clipboard pixel-test exclusion is unchanged. All four
+bundles carry build 271 and team `5GB5BU49Q8`, pass strict `codesign` verification,
+and are sealed in `payload-manifest.json`/`payload-seal.txt`; the dependency lock is
+unchanged and no portal/provisioning change was requested.
+
+The first build attempt stopped before any device write because Xcode 27.2 lacked
+its Metal Toolchain (SwiftTerm's shader). It was installed with
+`xcodebuild -downloadComponent MetalToolchain` and the build was rerun in a fresh
+artifact; the stopped attempt is retained with `SUPERSEDED.json`.
+
+The one-shot installer passed both-device read-only preflight (iPhone wired,
+Watch local network, both at 270), then installed and launched **271 once per
+device**, with independent version and running-process verification at **21:47 EDT,
+December 3, 2026**. All 20 protected service records were unchanged, existing Pi
+panes were preserved, and no service restart or terminal input occurred.
+Exact signed **270** remains rollback. Physical acceptance remains owner review.
+
+Private artifact: `20261204T015238Z-build271-watch-box-padding`
+(`deployment/result.json`, `DEPLOYED.txt`).
+
+### Watch developer re-pairing under Xcode 27
+
+Before installation the Watch refused every developer tunnel with
+`RemotePairingError 1035` (“device rejected the Bluetooth connection attempt”), and
+CoreDevice showed cached October 20 details. With owner approval:
+
+1. `xcrun devicectl manage unpair --device <watch CoreDevice ID>` removed only the
+   Mac's stale developer pairing record (not the iPhone/Watch pairing or Watch data).
+2. The user `remotepairingd` was restarted so the wired iPhone re-proxied the Watch.
+   `remotepairingd` logged that the Watch “supports user-driven network pairing
+   flows”, so it is not auto-paired through the iPhone and `devicectl manage pair`
+   cannot find it.
+3. Watches pair *into* the Mac, which only listens while Xcode 27's **Device Hub**
+   (`Xcode.app/Contents/Applications/DeviceHub.app`, replacing Devices and
+   Simulators) has **File → Pair Nearby Device** open. On the Watch:
+   **Settings → Privacy & Security → Developer Mode**, select the Mac, confirm the code.
+
+The Watch then re-paired with the same CoreDevice identifier (allowlist unchanged),
+connected over the local network on watchOS 27.2.1, and loaded developer services.
+Turning the Watch's Bluetooth off does not help: the Watch never advertises
+`_remotepairing._tcp` on the LAN, and the Mac loses it entirely.
+
 ## Audit remediation — build 268 installed on both devices
 
 Fresh owner **“ok try again now”** authorized the Watch-only completion. Both

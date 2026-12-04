@@ -2890,7 +2890,10 @@ xcrun devicectl device info details \
 The Watch should be paired and booted, with Developer Mode enabled,
 `ddiServicesAvailable: true`, and `tunnelState: connected`. A transient
 `RemotePairingError 1001` often clears on serial retry; never unpair or erase the
-Watch for it.
+Watch for it. A persistent `RemotePairingError 1035` (Watch rejects the Bluetooth
+handshake) indicates a stale Mac-side developer pairing; with owner approval, follow
+the [Xcode 27 re-pairing procedure](operations.md#watch-developer-re-pairing-under-xcode-27)
+(Mac-side unpair, then Device Hub → Pair Nearby Device).
 
 ```bash
 xcrun devicectl device info apps \

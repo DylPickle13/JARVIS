@@ -67,6 +67,34 @@ checkout, reclaiming **340.43 MiB net allocated space**. Signed builds **249 and
 source, audit, deployment log and test result is retained. No service or Pi
 identity changed. See [current recovery retention](operations.md#current-recovery-retention-and-cleanup).
 
+## Padded Pi box rows — build 271
+
+**Symptom.** Tool-call and compaction boxes on the Watch rendered as a striped
+“comb”: full-width background bars alternating with dark rows that kept only a
+few background cells at the left edge.
+
+**Diagnosis.** `tmux capture-pane -e -N` shows Pi padding every box row to the full
+PTY width with background-coloured spaces (e.g. `48;2;58;48;85` for compaction).
+`WatchTerminalANSIParser.wrapped` only trimmed or broke at default-background
+whitespace, so that padding was treated as content. When the pane was a few
+columns wider than the Watch's cell capacity, every box row wrapped into a full
+bar plus a short stub (for example 61 → 58 + 3). This was reproduced exactly in
+the watchOS simulator with the captured compaction box.
+
+**Fix** (`JARVISKit/Sources/JARVISKit/WatchTerminal.swift`). When a row exceeds the
+Watch's capacity, its trailing whitespace run of one style is removed as padding
+and each visual row is refilled to the Watch width in that style. Whitespace with
+the padding's background becomes a valid word break, so long text inside boxes
+word-wraps instead of hard-breaking mid-word. Default-background wrapping, the
+divider truncation, the editor viewport and the PTY are unchanged.
+
+**Verification.** New tests `testPaddedPiBoxRowsDoNotWrapIntoStripedStubs`
+(61- and 172-column panes: one solid 58-cell row per box row) and
+`testLongTextInsidePaddedBoxWordWrapsAndKeepsBackgroundFilled`; all
+WatchTerminal tests pass, and a watchOS simulator render now shows one solid block.
+Build 271 was installed on both devices; see
+[operations](operations.md#watch-terminal-box-rendering--build-271-installed-on-both-devices).
+
 ## Physical acceptance (installed build 249)
 
 1. Open Session 10 with its existing wide pane. Confirm the complete final answer
