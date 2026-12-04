@@ -21,9 +21,11 @@ const qwen = (id: string, contextWindow: number): ChatModel => ({
 	contextWindow, maxTokens: 32768, cost: LOCAL_ZERO_COST,
 	compat: { thinkingFormat: "qwen-chat-template" },
 });
+// Qwen3.8 template accepts only xhigh/medium/low. Pi levels pass through
+// unchanged (no remapping); unsupported levels are hidden, not translated.
 const qwen38 = (id: string): ChatModel => ({
 	...qwen(id, 262144),
-	thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "xhigh", xhigh: "xhigh", max: null },
+	thinkingLevelMap: { minimal: null, low: "low", medium: "medium", high: null, xhigh: "xhigh", max: null },
 	compat: {
 		thinkingFormat: "chat-template",
 		chatTemplateKwargs: {
@@ -33,11 +35,12 @@ const qwen38 = (id: string): ChatModel => ({
 		},
 	},
 });
-// Qwen4 template accepts only xhigh/high/low/off; map Pi levels onto those.
+// Qwen4 template accepts only xhigh/high/low/off. Pi levels pass through
+// unchanged (no remapping); unsupported levels are hidden, not translated.
 const qwen4 = (id: string): ChatModel => ({
 	...qwen38(id),
 	contextWindow: 524288, // offline fallback; live oMLX max_context_window wins
-	thinkingLevelMap: { minimal: "low", low: "low", medium: "high", high: "high", xhigh: "xhigh", max: null },
+	thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", xhigh: "xhigh", max: null },
 });
 
 // Verified request-shaping overrides; limits are offline/first-run fallbacks.
