@@ -59,6 +59,6 @@ export const OMLX_PROVIDER_SEEDS: ProviderSeed[] = [
 		apiKeyEnvKeys: ["OMLX_64_API_KEY", "OMLX_API_KEY", "JARVIS_VOICE_API_KEY"],
 		adminSessionEnvKeys: ["OMLX_64_ADMIN_SESSION"],
 		defaultBaseUrl: "http://127.0.0.1:8000/v1",
-		models: [qwen38("Qwen3.8-27B-4bit"), qwen38("Qwen3.8-27B-Uncensored-MLX-4bit"), qwen4("Qwen4-35B-A3B-4bit")],
+		models: [qwen38("Qwen3.8-27B-4bit"), qwen38("Qwen3.8-27B-Uncensored-MLX-4bit"), qwen4("Qwen4-35B-A3B-oQ6e-mtp")],
 	},
 ];
