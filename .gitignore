@@ -9,7 +9,6 @@
 /logs/
 /projects/*
 !/projects/apple-foundation-models/
-!/projects/phone-recording/
 !/projects/jarvis-backup/
 !/projects/jarvis-backup/*.py
 !/projects/jarvis-backup/*.json
