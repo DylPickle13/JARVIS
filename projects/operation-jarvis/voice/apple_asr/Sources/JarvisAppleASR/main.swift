@@ -210,15 +210,22 @@ private func makeStdinPCMStream(sampleRate: Double, chunkFrames: Int, clock: Str
         var nextSample: Int64 = 0
         let timescale = Int32(sampleRate)
         while true {
-            let data = handle.readData(ofLength: 4096)
-            if data.isEmpty { break }
-            data.withUnsafeBytes { raw in
-                carry.append(contentsOf: raw.bindMemory(to: Int16.self))
+            // Detached threads have no runloop to drain autorelease pools, and
+            // readData(ofLength:) returns an autoreleased NSData — without this
+            // per-iteration pool every 4 KB read leaks for the process lifetime.
+            let gotData: Bool = autoreleasepool {
+                let data = handle.readData(ofLength: 4096)
+                if data.isEmpty { return false }
+                data.withUnsafeBytes { raw in
+                    carry.append(contentsOf: raw.bindMemory(to: Int16.self))
+                }
+                return true
             }
-            while carry.count >= chunkFrames {
+            if !gotData { break }
+            while carry.count >= chunkFrames { autoreleasepool {
                 let frame = Array(carry.prefix(chunkFrames))
                 carry.removeFirst(chunkFrames)
-                guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(chunkFrames)) else { continue }
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(chunkFrames)) else { return }
                 buffer.frameLength = AVAudioFrameCount(chunkFrames)
                 for (i, s) in frame.enumerated() {
                     buffer.int16ChannelData![0][i] = s
@@ -232,7 +239,7 @@ private func makeStdinPCMStream(sampleRate: Double, chunkFrames: Int, clock: Str
                 nextSample += Int64(chunkFrames)
                 clock.set(Double(nextSample) / sampleRate)
                 continuation.yield(input)
-            }
+            } }
         }
         // Flush the tail (partial chunk) so the final words reach the engine.
         if carry.count > 0,
