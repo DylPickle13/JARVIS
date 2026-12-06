@@ -24,7 +24,7 @@ polling, backend control route or service restart is introduced.
 The group catalogue and one short household-routing clause live in the existing
 lazy loader. No additional APPEND_SYSTEM section, intent classifier, prompt-time
 rule inventory or per-tool prompt injection is added. Detailed guidance arrives
-only in the loader result (or the existing direct-call auto-load result).
+only in the loader result.
 
 The provider slimmer preserves the focused tools' concise descriptions and
 parameter meanings, including units and safety distinctions. These schemas are

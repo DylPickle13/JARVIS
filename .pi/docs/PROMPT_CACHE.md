@@ -26,7 +26,8 @@ transcript or calling `session.agent.prompt()` misses this projection.
 - Both `additional_tools` and `tool_search_output` schemas receive the same
   deterministic slimming as initial tools. Codemode call/return guidance,
   validation constraints, parameter names and literal schema values survive.
-- Stock pi-web-access schemas and focused `operation_jarvis_*` schemas remain
+- Only Pi's built-in coding tools (`read`, `bash`, `edit`, `write`, `grep`) are
+  slimmed. Stock pi-web-access schemas and every JARVIS-owned tool pass through
   untouched, including their nested descriptions.
 - Cache keys, provider capabilities/transports, cache lifetimes, model defaults,
   compaction settings and live services are unchanged.

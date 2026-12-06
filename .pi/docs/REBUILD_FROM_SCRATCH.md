@@ -104,8 +104,8 @@ Minimum root `.env` for basic local Pi operation:
 
 Then fill subsystem settings as needed:
 
-- Web/search: optional `EXA_API_KEY`; optional `YOUTUBE_API_KEY` or `GOOGLE_API_KEY` for `web_search` YouTube metadata/search
-- Maps: `GOOGLE_MAPS_API_KEY` plus optional `GOOGLE_MAPS_DEFAULT_*` and `GOOGLE_MAPS_HOME_ADDRESS`
+- Web/search: optional `EXA_API_KEY`
+- Google Workspace: none here; `gws` keeps its own OAuth store. Optional `GOOGLE_WORKSPACE_*` overrides in `.env` are passed to `gws` only
 - oMLX/PDF/voice: `OMLX_API_KEY`, `OMLX_64_BASE_URL`, optional `OMLX_PDF_*`, `JARVIS_VOICE_*`
 - Scheduler: `JARVIS_SCHEDULER_*`; leave `JARVIS_APNS_ENABLED=0` until paid enrollment and the Watch-only push activation procedure are complete
 - Browser: optional `PI_BROWSER_CHROME_PATH`, `PI_BROWSER_PROFILE_DIR`, `PI_BROWSER_KEEP_OPEN_ON_SHUTDOWN`
@@ -168,15 +168,15 @@ The private package configuration is `.pi/settings.json`; start from [`.pi/setti
 
 ```bash
 cd /path/to/JARVIS
-pi install -l npm:pi-web-access@0.33.0
+pi install -l npm:pi-web-access@0.48.0
 pi list
 ```
 
 Expected project package source and installed version:
 
 ```text
-npm:pi-web-access@0.33.0
-pi-web-access@0.33.0
+npm:pi-web-access@0.48.0
+pi-web-access@0.48.0
 ```
 
 The settings template disables the unused `builtin:llama.cpp` and `builtin:mcp`
@@ -240,9 +240,10 @@ Start with the read-only smoke test:
 ```bash
 cd /path/to/JARVIS
 .pi/smoke-test.sh
+git config core.hooksPath .pi/git-hooks   # once per clone: run it before commits that touch .pi/
 ```
 
-It checks files, installed packages, commands and CLI `--help`, environment key names, runtime-data presence, and documentation links. It does not start services, call models or oMLX/Google APIs, launch Chrome, touch Apple devices, control Cast/Spotify/Kasa, or open SQLite status commands that could create databases.
+It checks files, installed packages, commands and CLI `--help`, environment key names, runtime-data presence and documentation links, and runs every offline extension test. It does not start services, call models or oMLX/Google APIs, launch Chrome, touch Apple devices, control Cast/Spotify/Kasa, or open SQLite status commands that could create databases.
 
 For more detail, these status commands open the local SQLite-backed runners:
 
@@ -295,12 +296,6 @@ Google Workspace check, if installed:
 
 ```bash
 gws --help
-```
-
-Maps check, if `GOOGLE_MAPS_API_KEY` is configured:
-
-```text
-maps({ query: "status" })
 ```
 
 A simple Pi session should show baseline tools plus `load_tools`. Inside Pi, check:
@@ -361,7 +356,7 @@ The owner-only database keeps up to 500 sanitized results from successes with ou
 - [ ] `.env`, `.pi/settings.json`, `.pi/APPEND_SYSTEM.md`, and `.pi/ssh-hosts.json` were privately restored or created from their tracked templates.
 - [ ] All four local files remain ignored by git and have mode `0600`.
 - [ ] `.pi/runtime`, `.pi/memory`, and `projects/operation-jarvis/data/scheduler` have mode `0700`; private databases and sidecars have mode `0600`.
-- [ ] `.pi/settings.json` retains `npm:pi-web-access@0.33.0`; `pi list` and the installed package metadata agree.
+- [ ] `.pi/settings.json` and `.pi/settings.example.json` pin the same exact `npm:pi-web-access@<version>`; `pi list` and the installed package metadata agree. To upgrade, change both pins and reinstall; the smoke test compares all three.
 - [ ] `/lazy-tools` works in Pi.
 - [ ] If on-device session titles are wanted, `projects/apple-foundation-models/bin/apple-model status --json` reports `available: true`; `/autoname-status` is available in Pi for content-free diagnostics.
 - [ ] `memory.py --json status` works.
@@ -381,7 +376,6 @@ The owner-only database keeps up to 500 sanitized results from successes with ou
 | Pi does not see custom tools | Run `pi list`, then `/reload`; verify files under `.pi/extensions/`, `.pi/extensions/50-browser/node_modules`, and package installs under `.pi/npm/node_modules/`. |
 | Optional tool hidden | Call `load_tools({ groups: ["<group>"] })` or `/load-tools <group>`. The managed runtime uses explicit optional-group loading; no custom Pi build is needed. |
 | Web search unavailable | Check stock pi-web-access package loading, provider availability, and upstream configuration (normally `~/.pi/web-search.json`). The custom `/web-access-config` command is retired. |
-| Maps unavailable | Check `GOOGLE_MAPS_API_KEY`; confirm Places API (New), Geocoding API, and Routes API are enabled for the key. |
 | Browser tools unavailable | Run `npm install` in `.pi/extensions/50-browser`; check Google Chrome path or set `PI_BROWSER_CHROME_PATH`. |
 | On-device session titles use fallback | Build `projects/apple-foundation-models/` as above; check `bin/apple-model status --json` and Pi's `/autoname-status`. Normal Pi operation does not require this helper. |
 | PDF reads fail | Check local oMLX `OMLX_PDF_*` settings first; ensure `pdftotext` from `poppler` is installed for fallback. |

@@ -1,6 +1,6 @@
 # Pi Extensions
 
-Updated: 2026-10-06 EDT
+Updated: 2026-12-06 EDT
 
 JARVIS adds its tools and session helpers through `.pi/extensions/`. The read-only `.pi/smoke-test.sh` checks the extension list for additions or removals. Shared helpers in `.pi/extensions/lib/` are excluded because they are not standalone extensions.
 
@@ -11,10 +11,9 @@ Project settings and the tracked template disable `builtin:llama.cpp` and
 codemode and tool-search remain available. Remove the corresponding exclusion if
 llama.cpp or MCP is introduced later.
 
-The retired code/docs group is no longer advertised: its tool was not registered.
-Use baseline repository search or stock web tools for external documentation.
-The existing group loader and `/delete` are retained; migration to native deferred
-tools/namespaces is a separate change so JARVIS playbooks are not lost.
+Keep pi-web-access stock: do not override its tool descriptions, parameters or
+defaults. Both settings files pin one exact version; the smoke test compares the
+pins with the installed package.
 
 Start a new Pi process or use an owner-controlled `/reload` to pick up these
 extension/settings changes. This cleanup does not restart existing sessions or
@@ -25,9 +24,11 @@ remove legacy runtime artifacts that a running process may still use.
 Extensions import these shared helpers from `.pi/extensions/lib/`:
 
 - `lib/env.ts`: `.env` discovery/parsing and env lookup helpers.
+- `lib/exec.ts`: shell-free command runner that accepts an environment for one child. Tools use it to hand a credential to `gh` or `gws` without exporting it into Pi's own environment, where every `bash` command would inherit it.
 - `lib/path.ts`: safe user path normalization helpers.
-- `lib/text.ts`: bounded text truncation helper.
-- `lib/reaper-query-policy.ts`: REAPER-only source-query guidance shared by both bridge tools and the REAPER group-loading playbook.
+- `lib/text.ts`: truncation, tail-bounding of command output, and terminal-transcript cleanup.
+- `lib/ssh-remote-path.ts`: working-directory normalization and allow-list checks for POSIX and Windows hosts.
+- `lib/reaper-query-policy.ts`: REAPER query guidance included in the `reaper` playbook.
 - `lib/attach/`: private transactional attachment storage, image preparation, native-picker invocation, temporary Mac SSH picker transport, and the exact-process mobile Unix-socket endpoint used by `/attach` and the native iPhone paperclip.
 - `lib/ssh-pty.ts`: local `node-pty` wrapper and headless xterm screen used for bidirectional SSH terminal sessions. Runtime dependencies are declared in `lib/package.json`.
 
@@ -44,10 +45,9 @@ Extensions import these shared helpers from `.pi/extensions/lib/`:
 - `05-attach.ts`: the single parameterless `/attach` command plus the private exact-mobile-process endpoint: native selection, revisioned in-memory staging, and next-message image/path injection. It exposes no LLM tool or additional command.
 - `10-jarvis-cron.ts`: private scheduled Pi jobs and bounded local result history.
 - `30-google-access.ts`: Google Workspace tool.
-- `34-maps.ts`: Google Maps places/geocode/routes natural-language tool.
 - `35-memory.ts`: explicit durable project-local memory; no prompt-time auto-recall or system-prompt mutation.
 - `44-notify.ts`: always-on `notify(title, message)` sends intentional, sanitized iPhone/Watch alerts through the existing backend. No lifecycle trigger, monitoring, or scheduling; see below.
-- `45-jarvis.ts`: focused `operation_jarvis_media`, `operation_jarvis_plugs`, and `operation_jarvis_purifier` tools.
+- `45-jarvis.ts`: focused `operation_jarvis_presence`, `operation_jarvis_media`, `operation_jarvis_plugs`, and `operation_jarvis_purifier` tools.
 - `48-jarvis-security.ts`: `operation_jarvis_security` reads and guarded `operation_jarvis_automations` cloud rules; no polling/media.
 - `46-local-pi-session-status.ts`: sends lifecycle heartbeats to `jarvisd`, reporting New, Idle, Running, Compacting, or fail-closed Unknown.
   - New means no user/assistant messages or conversation summaries in the in-memory session tree. Metadata alone does not count. A fresh message clears New; restored, forked, or compacted history stays Idle when inactive.
@@ -58,11 +58,11 @@ Extensions import these shared helpers from `.pi/extensions/lib/`:
 - `49-session-autoname.ts`: automatic, on-device session titles for `/resume`; see below.
 - `50-browser/`: visible Chrome control through a persistent CDP bridge, hard-scoped to a dedicated JARVIS window in the user's signed-in profile.
 - `55-ssh-exec.ts`: unrestricted configured SSH execution plus directly attached and stateful interactive PTY sessions.
-- `56-github-cli.ts`: guarded GitHub CLI adapter.
+- `56-github-cli.ts`: GitHub CLI adapter with a confirmation guard; see below.
 - `58-reaper-bridge.ts`: live REAPER inline-Lua bridge.
 - `60-pdf-read-result.ts`: PDF read-result replacement via oMLX MarkItDown with local `pdftotext` fallback.
-- `98-slim-provider-payload.ts`: deterministic structured prompt/schema slimming, including OpenAI `additional_tools` and `tool_search_output` schemas. Never forces/flattens the initial prompt; see [prompt-cache compatibility](PROMPT_CACHE.md).
-- `99-lazy-tools.ts`: additive lazy optional tool activation, plus opt-in direct-call auto-loading on the patched JARVIS Pi runtime.
+- `98-slim-provider-payload.ts`: slims text Pi itself generates: the five built-in coding tools' descriptions/schemas and a few built-in prompt lines. JARVIS-owned tools and rules are written tersely at their source and pass through untouched, so every provider sees the same text. Never forces/flattens the initial prompt; see [prompt-cache compatibility](PROMPT_CACHE.md).
+- `99-lazy-tools.ts`: the registry of optional tool groups, their playbooks and the `load_tools` tool.
 
 ## REAPER inspection queries
 
@@ -79,12 +79,15 @@ Return scalar fields with per-field and total serialized-output limits; include
 counts/`has_more` when paging. Save larger authorized diagnostics privately and
 print only a path and short summary, not their full stdout.
 
-This guidance is included in both REAPER tools and explicit/repeated/automatic
-REAPER group loading. It does not modify generic SSH execution, transport, audio
-routing, recording, or bridge timeouts. It is query guidance, not a hard SSH guard
-or a repair of already-overfilled session history. New processes (or an
-owner-controlled `/reload`) pick it up; no running session is automatically
-reloaded or repaired.
+This guidance reaches the model once, in the `reaper` playbook returned by every
+`load_tools` call for that group; the page budget is also stated beside the
+`reaper_lua` `code` parameter. It is not repeated as system-prompt rules. It does
+not modify generic SSH execution, transport, audio routing, recording, or bridge
+timeouts. It is query guidance, not a hard SSH guard.
+
+The REAPER tools talk to one host, the `mac-mini-16` alias in `~/.ssh/config`
+(owner override: `JARVIS_REAPER_HOST`). The model cannot choose a host; it may
+pass `remoteDir` to run an alternate bridge client on that host.
 
 Offline regression checks:
 
@@ -132,23 +135,6 @@ It does not watch external conditions, schedule reminders, or keep Pi awake.
   payloads. Revised native Settings copy is source-only until a later approved
   app build. No notification gate/registration is enabled by installing code.
 
-Verification: 118 Pi/lifecycle tests and 68 backend tests passed; the shared app
-package completed 290 tests (3 expected live-test skips), and the read-only smoke
-check passed 188 checks. One explicit live implementation-ready alert was accepted
-by Apple for both registered iPhone and Watch targets in slot 1. Its preview was
-privacy-adjusted. Sir confirmed receiving the alert; delivery on each device
-separately and tap-to-session acceptance remain unverified.
-Sir subsequently reloaded Pi; a direct `notify` tool check was accepted for both
-devices without preview adjustment. The shortened guidance was also reloaded.
-No notification gate/registration change, service restart, agent-initiated Pi
-reload, or native installation was performed.
-
-Watch-fit verification: 33 Pi regression tests and 72 backend tests passed;
-the read-only smoke check passed 190 checks. Apple accepted one full-length
-24-character title / 60-character message test for both iPhone and Watch,
-without preview adjustment. Sir confirmed that the full notification fits on
-his Apple Watch Series 11 without scrolling.
-
 Offline checks: `node --test .pi/tests/notify.test.mjs .pi/tests/lazy-tools.test.mjs
 .pi/tests/cron.test.mjs .pi/scripts/tests/local-pi-session-status.test.mjs` and
 `.venv/bin/python -m unittest discover -s
@@ -176,7 +162,6 @@ Always-on/baseline tools exposed by this project include local coding tools plus
 
 - `ssh`
 - `web_search`, `fetch_content`, `get_search_content`
-- `maps`
 - `notify`
 - `load_tools`
 
@@ -190,22 +175,76 @@ Optional tool groups are loaded with `load_tools({ groups: [...] })` or `/load-t
 | `google` | `google_workspace` |
 | `cron` | `jarvis_cron` |
 | `reaper` | `reaper_ping`, `reaper_lua` |
-| `apple_notes` | `apple_notes_search`, `apple_notes_read`, `apple_notes_write`, `apple_notes_update`, `apple_notes_delete` |
 | `browser` | `browser_status`, `browser_open`, `browser_screenshot`, `browser_click`, `browser_type`, `browser_upload`, `browser_key`, `browser_scroll`, `browser_wait`, `browser_extract`, `browser_tabs`, `browser_close` |
 
-`99-lazy-tools.ts` is the registry for group descriptions, prompt snippets, parameter help, and `/load-tools` usage. When the model calls `load_tools`, Pi adds tools without removing existing ones and records the new names in the result. Providers with native deferred loading, such as GPT-5.6, receive the definitions there rather than in a changed initial tool prefix. Other providers receive the normal full active-tool list. Manual `/load-tools` has no tool-result anchor, so it may refresh the provider cache once.
+Any other registered tool is switched off at session start. pi-web-access's
+`source_check` is currently in that position; add it to `ALWAYS_ON_TOOLS` or a
+group if it is wanted.
 
-The current managed Pi runtime uses explicit `load_tools` or `/load-tools` to activate optional groups. The old custom Pi 0.85.1 build and its tooling are retired; historical compatibility remains feature-detected in the extension.
+`99-lazy-tools.ts` is the one registry: group membership, the summaries shown in
+the `load_tools` description, and each group's playbook. When the model calls
+`load_tools`, Pi adds tools without removing existing ones and records the new
+names in the result. Providers with native deferred loading receive the
+definitions there rather than in a changed initial tool prefix. Manual
+`/load-tools` has no tool-result anchor, so it may refresh the provider cache once
+and queues the playbook for the next turn instead.
 
-Optional tools omit active-only `promptSnippet`/`promptGuidelines`; their full group playbooks are returned by model-called `load_tools` and remain in conversation context. Manual `/load-tools` queues the same hidden playbook for the next user turn. `98-slim-provider-payload.ts` preserves the registry-generated top-level `load_tools` description and also slims schemas nested in OpenAI `additional_tools` and `tool_search_output` items. Startup changes use structured prompt sections, not a forced whole-prompt replacement that would flatten later tool additions into the cached prefix. The smoke test checks these invariants for drift.
+How guidance is split:
+
+- The always-on `load_tools` rules say only *when* to load each group. They are
+  paid for on every turn of every session, so household, REAPER or GitHub
+  specifics do not belong there. Measured over two months, the previous wording
+  loaded `github` for every "commit and push" and `operation_jarvis` for every
+  jarvisd debugging session; the rules now say that local git and code work need
+  no group.
+- Everything about *how* to use a group is its playbook, returned by `load_tools`
+  (again on a repeated load, because compaction may have dropped the first copy).
+- Optional tools carry no `promptSnippet`/`promptGuidelines` and their
+  descriptions do not tell the model to load them: it can only read a
+  description after loading. `.pi/tests/lazy-tools.test.mjs` checks this against
+  the real tool definitions, and that every tool in the registry is registered.
+
+A lazy tool called without loading its group (for example from memory of an
+older turn) is blocked with the `load_tools` call to make.
 
 Memory is explicit: loading `memory` makes search, remember, update, forget, list, and status available. It does not recall memories automatically or change the system prompt between turns.
 
 Prior Pi/JARVIS sessions are searched directly with baseline coding tools. The project-specific JSONL directory and raw-search workflow belong in ignored `.pi/APPEND_SYSTEM.md`; use `rg -l` to shortlist files, then parse/read only the relevant records.
 
-The `operation_jarvis` group is the household-control suite, distinct from Pi coding, Minecraft, and cron jobs. Focused schemas retain short purpose/parameter descriptions even after provider slimming. No domain playbook is injected into the baseline system prompt. See [Operation JARVIS tools](OPERATION_JARVIS_TOOLS.md) for migration and examples. Existing sessions need an owner-controlled `/reload` or a new session; do not reset or restart live services.
+The `operation_jarvis` group is the household-control suite, distinct from Pi coding, Minecraft, and cron jobs. No domain playbook is injected into the baseline system prompt; the owner's CLI-commissioning allowances (including the D235 note) are in the playbook. See [Operation JARVIS tools](OPERATION_JARVIS_TOOLS.md) for migration and examples. Existing sessions need an owner-controlled `/reload` or a new session; do not reset or restart live services.
 
-Authenticated GitHub CLI access is intentionally lazy: discover its schema by loading `github`. Automatic activation on direct calls was limited to the retired legacy runtime. Ordinary local `git` operations continue to use the baseline coding shell.
+## GitHub CLI guard
+
+`github_cli` is for GitHub-hosted objects; commit, push and other local git stay
+in `bash`. The token is read from `.env` and given to the `gh` child only.
+
+- Run directly: reads, searches, and routine writes such as create, comment,
+  edit, review, close and `workflow run`.
+- Need `allowDangerous: true` after explicit confirmation: delete, merge,
+  archive, rename, transfer, cancel, `workflow disable`, `--delete-branch`,
+  secrets and variables, SSH/GPG/deploy keys, `repo edit`, `repo sync --force`,
+  extensions, aliases, `config set`, and any `gh api` call that writes. The API
+  method is parsed the way `gh` does (`-X DELETE`, `-XDELETE`, `--method=`,
+  clustered flags); fields without an explicit method default to POST; a GraphQL
+  document containing no mutation counts as a read.
+- Always blocked: `auth token`, `--show-token`, and auth login/logout.
+
+This is a guard-rail against mistakes, not a sandbox: the agent also has `bash`.
+Cases live in `.pi/tests/github-cli.test.mjs`.
+
+## Google Workspace
+
+`google_workspace` wraps `gws` with one spelling per parameter; older aliases
+(`json`, `start`/`end`, `service`/`resource`/`method`, `command`) are folded in
+before validation so calls written from older context still work. `gws` uses its
+own OAuth store; only `GOOGLE_WORKSPACE_*` overrides from `.env` are passed to
+it, and nothing is exported into Pi's environment. `gws auth export` is blocked
+because it prints decrypted credentials.
+
+`drive_download_folder` with `overwrite: true` downloads the new copy beside the
+destination first. Only after every file has arrived is the old directory moved
+to the Trash (or renamed aside if that fails) and the new one swapped in. A
+directory containing version-controlled files or a `.git` is refused.
 
 ## Scheduled-job categories
 
@@ -255,10 +294,18 @@ The always-on `ssh` tool requires an explicit configured remote host and pins it
 - Local Pi TUI terminal: `ssh({ host: "mac-mini-16", command: "vim file.txt", pty: true })`.
 - RPC terminal: start with `ssh({ action: "start", host: "mac-mini-16", command: "vim file.txt" })`, then use its `sessionId`.
 - Send a line with `action: "input"`, `input: "text"`, and `key: "ENTER"`. Named keys include arrows, Escape, Backspace, Ctrl-C, Ctrl-D, Ctrl-Z, and Ctrl-L.
-- `action: "read"` returns the current rendered terminal screen (so full-screen editors and TUIs remain intelligible) and consumes pending transcript output by default; pass `consume: false` to retain pending output.
+- `action: "read"` returns the output since the last read. For full-screen programs (vim, top, less: anything on the terminal's alternate screen) it returns the rendered screen instead. Pass `consume: false` for the retained tail without marking it read.
 - `action: "list"` lists active/exited sessions in the current Pi process.
 
 Stateful sessions are process-local, retain a bounded terminal-output tail, expire after an idle period, and close on Pi session shutdown. Configure these with `JARVIS_SSH_INTERACTIVE_IDLE_SECONDS` and `JARVIS_SSH_INTERACTIVE_OUTPUT_BYTES`.
+
+Captured output is tail-bounded like Pi's `bash` tool (last 2,000 lines or 50 KB);
+when it is cut, the full output is saved to a private temp file named in the result.
+
+`cwd` is normalized before it is compared with the host's `allowedCwdPrefixes`,
+so `..` cannot leave them. Windows hosts accept `C:\...`, `C:/...` and `~/...`
+and compare case-insensitively. The prefixes keep commands starting in the right
+place; they are not a sandbox, since command content is unrestricted.
 
 Install the PTY dependency after a fresh clone:
 
@@ -269,13 +316,17 @@ npm install
 
 ## Verification
 
-Use:
-
 ```bash
 cd /path/to/JARVIS
-pi list
-node --test .pi/scripts/tests/pi-attach-*.test.mjs .pi/scripts/tests/jarvis-pi-ssh.test.mjs
-.pi/smoke-test.sh
+.pi/smoke-test.sh                                            # everything below, plus install and config checks
+node --test .pi/tests/*.test.mjs .pi/scripts/tests/*.test.mjs   # extension tests only
 ```
+
+A pre-commit hook runs the smoke test whenever a commit touches `.pi/`. It is
+enabled per clone with `git config core.hooksPath .pi/git-hooks` and skipped for
+one commit with `git commit --no-verify`. The smoke test runs every test file in
+those two directories, so a new test needs no registration. Prefer tests that
+call the code over tests that read its source: an assertion on source text pins
+the implementation, dead code included.
 
 The smoke test checks package presence, command availability, extension roots, browser package install state, CLI help paths, env key names, runtime-data presence, and doc links. It deliberately does not start Chrome, call oMLX/Google/web APIs, touch phone/ADB, or control Cast/Spotify/Kasa.

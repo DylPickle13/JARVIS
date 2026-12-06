@@ -26,7 +26,9 @@ Tool counts include ~286 tokens of fixed Anthropic tool-use overhead.
 `before_provider_request` does not fire. On Claude, `98-slim-provider-payload.ts`
 only compacts prompt sections (`before_agent_start`); its tool-description
 overrides and schema stripping do not apply. We intentionally do not patch
-the OAuth package; slim JARVIS-owned tools at their source instead. Method B's
+the OAuth package. Since 2026-12-06 the slimmer only touches Pi's five built-in
+coding tools; JARVIS-owned tools are written tersely at their source and are the
+same on every provider. Method B's
 hook capture likewise fails on Claude — capture with a temporary extension
 that wraps `globalThis.fetch`, writes the `anthropic.com/.../messages` body,
 and exits 42. A copied checkout must be run with `pi -p --approve` (project
@@ -262,7 +264,7 @@ After the SSH schema trim and safe-bundle trim, a fresh baseline capture showed 
 - Full provider payload: `8,545` chars
 - Rough static prompt/tool baseline: about `~2.1k` token-ish by chars/4
 
-The tool surface now keeps `maps`, `ssh`, and web/fetch tools always on while Minecraft bot control, GitHub CLI access, browser, Google, and session tools are lazy groups. Rerun Method B after prompt-slimming changes to capture a fresh exact component breakdown.
+At that time the tool surface kept `maps`, `ssh`, and web/fetch tools always on while Minecraft bot control, GitHub CLI access, browser, Google, and session tools are lazy groups. Rerun Method B after prompt-slimming changes to capture a fresh exact component breakdown.
 
 Previous pre-slimming captures were roughly:
 
@@ -274,7 +276,7 @@ Previous pre-slimming captures were roughly:
 
 - Do not commit or publish captured provider payloads. They can contain local context, memories, and prompt text.
 - The capture command starts a fresh non-session Pi run. It measures the baseline visible tool set, not optional groups loaded in an existing interactive session.
-- Baseline currently includes project always-on tools such as `ssh`, web/fetch tools, `maps`, and `load_tools`; use `/load-tools` in an interactive session if you need to measure optional groups such as `github` separately.
+- Baseline currently includes project always-on tools such as `ssh`, web/fetch tools, `notify`, and `load_tools`; use `/load-tools` in an interactive session if you need to measure optional groups such as `github` separately.
 - To measure exact provider tokens, use Method A after a real request. To see what contributes to size, use Method B.
 - If prompt caching is active, use `effectiveInput = input + cacheRead + cacheWrite` for full effective input.
 - Durable memory is explicit-only and does not mutate the system prompt. Load/search the `memory` tool when a task needs stored context.

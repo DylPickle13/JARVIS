@@ -1,7 +1,7 @@
 # oMLX bridge
 
 Entry point: `.pi/extensions/01-omlx.ts` (renamed from the longer provider/setup/recovery filename).
-Shared modules: `lib/omlx-seeds.ts`, `lib/omlx-catalog.ts`, `lib/omlx-stream.ts`, and `lib/omlx-recovery.ts`.
+Shared modules: `lib/omlx-seeds.ts`, `lib/omlx-catalog.ts`, and `lib/omlx-recovery.ts`. Streaming uses Pi's stock OpenAI-completions implementation directly, with no JARVIS wrapper or first-output deadline.
 
 ## Configuration
 
@@ -27,7 +27,6 @@ Admin cookies are optional. oMLX admin endpoints can require cookie authenticati
 - Effective context limits prefer explicit per-model admin settings, then model-status limits, then global admin defaults, then model-list metadata, then last-known/seed limits. Architectural limits clamp larger values when available. Output limits similarly prefer per-model settings, public status, global defaults, then cached/seed limits.
 - Unknown models without usable context/output limits are skipped with a diagnostic, rather than assigned invented large budgets. A failed or unusable empty discovery retains the last-known catalog; it does not erase offline models.
 - Whole normalized catalogs are cached atomically at `.pi/runtime/omlx-catalog.json` (0600). Endpoint changes invalidate matching snapshots. Secrets, headers, cookies, inference payloads and model responses are never cached.
-- The old `.pi/runtime/omlx-context-windows.json` is read for one-way migration; it is not deleted or rewritten.
 - `source=live` means the snapshot came from a live discovery, not that the server is guaranteed currently online. Check the last attempt/error/success timestamps. Loaded flags and memory figures are last-reported values, not polling telemetry.
 
 ## Request behavior

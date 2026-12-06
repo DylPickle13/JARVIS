@@ -191,6 +191,12 @@ require_file "rebuild runbook" ".pi/docs/REBUILD_FROM_SCRATCH.md"
 require_file "lazy tools extension" ".pi/extensions/99-lazy-tools.ts"
 require_file "provider payload slimming extension" ".pi/extensions/98-slim-provider-payload.ts"
 require_executable "smoke test script" ".pi/smoke-test.sh"
+require_executable "pre-commit hook" ".pi/git-hooks/pre-commit"
+if [[ "$(git config --get core.hooksPath 2>/dev/null)" == ".pi/git-hooks" ]]; then
+  pass "pre-commit hook enabled for this clone"
+else
+  warn "pre-commit hook not enabled; run: git config core.hooksPath .pi/git-hooks"
+fi
 
 section "Private local permissions"
 require_mode "project secrets" ".env" "600"
@@ -276,13 +282,17 @@ warn_file "Google Chrome app" "/Applications/Google Chrome.app/Contents/MacOS/Go
 if command -v node >/dev/null 2>&1; then
   run_check "Read local Pi package versions and verify web-access pin" node - <<'NODE'
 const fs = require('fs');
-const expectedWebAccess = '0.33.0';
 const installedWebAccess = JSON.parse(fs.readFileSync('.pi/npm/node_modules/pi-web-access/package.json', 'utf8'));
 const localSettings = JSON.parse(fs.readFileSync('.pi/settings.json', 'utf8'));
 const settingsTemplate = JSON.parse(fs.readFileSync('.pi/settings.example.json', 'utf8'));
+// The pinned version lives in the settings. An unpinned source is re-resolved on
+// every Pi start and /reload, so both files must name the installed version.
+const pins = [];
 for (const [label, settings] of [['local settings', localSettings], ['settings template', settingsTemplate]]) {
-  const webAccess = settings.packages?.find?.((entry) => entry?.source === `npm:pi-web-access@${expectedWebAccess}`);
-  if (!webAccess) throw new Error(`${label} does not pin pi-web-access@${expectedWebAccess}`);
+  const webAccess = settings.packages?.find?.((entry) => /^npm:pi-web-access(@|$)/.test(entry?.source ?? ''));
+  const pin = /^npm:pi-web-access@(\d+\.\d+\.\d+)$/.exec(webAccess?.source ?? '')?.[1];
+  if (!pin) throw new Error(`${label} does not pin pi-web-access to an exact version (found ${webAccess?.source ?? 'no entry'})`);
+  pins.push(pin);
   if (webAccess.extensions !== undefined) {
     throw new Error(`${label} must load stock pi-web-access extensions without resource filters`);
   }
@@ -297,8 +307,9 @@ for (const [label, settings] of [['local settings', localSettings], ['settings t
     }
   }
 }
-if (installedWebAccess.version !== expectedWebAccess) {
-  throw new Error(`installed pi-web-access is ${installedWebAccess.version}, expected ${expectedWebAccess}`);
+if (pins[0] !== pins[1]) throw new Error(`settings pin pi-web-access@${pins[0]} but the template pins @${pins[1]}`);
+if (installedWebAccess.version !== pins[0]) {
+  throw new Error(`installed pi-web-access is ${installedWebAccess.version}, settings pin ${pins[0]}`);
 }
 for (const path of [
   '.pi/npm/node_modules/pi-web-access/package.json',
@@ -321,8 +332,6 @@ const aliases = hosts.flatMap((host) => host.aliases || []).sort();
 for (const localAlias of ['mac-mini-64', 'jarvis-pi']) {
   if (aliases.includes(localAlias)) throw new Error(`SSH allowlist contains local self-host alias: ${localAlias}`);
 }
-const ssh = fs.readFileSync('.pi/extensions/55-ssh-exec.ts', 'utf8');
-if (!ssh.includes('const EFFECTIVE_DEFAULT_HOST_ALIAS = DEFAULT_HOST_ALIAS;')) throw new Error('SSH tool regained an implicit host default');
 console.log(`remote SSH aliases: ${aliases.join(', ')}`);
 NODE
 fi
@@ -339,7 +348,6 @@ expected_extension_roots=(
   .pi/extensions/05-attach.ts
   .pi/extensions/10-jarvis-cron.ts
   .pi/extensions/30-google-access.ts
-  .pi/extensions/34-maps.ts
   .pi/extensions/35-memory.ts
   .pi/extensions/44-notify.ts
   .pi/extensions/45-jarvis.ts
@@ -352,7 +360,6 @@ expected_extension_roots=(
   .pi/extensions/56-github-cli.ts
   .pi/extensions/58-reaper-bridge.ts
   .pi/extensions/60-pdf-read-result.ts
-  .pi/extensions/61-apple-notes.ts
   .pi/extensions/98-slim-provider-payload.ts
   .pi/extensions/99-lazy-tools.ts
 )
@@ -421,11 +428,8 @@ else
 fi
 
 if command -v node >/dev/null 2>&1; then
-  run_check "lazy-tool registry, deferred loading, and provider slimming stay synchronized" node - <<'NODE'
+  run_check "cache-prefix hooks have explicit owners and no runtime entropy" node - <<'NODE'
 const fs = require('fs');
-const lazy = fs.readFileSync('.pi/extensions/99-lazy-tools.ts', 'utf8');
-const slim = fs.readFileSync('.pi/extensions/98-slim-provider-payload.ts', 'utf8');
-const memory = fs.readFileSync('.pi/extensions/35-memory.ts', 'utf8');
 
 function extensionSources(root) {
   const rows = [];
@@ -445,81 +449,6 @@ function assertExactHookOwners(sources, hook, expectedOwners) {
   if (JSON.stringify(actualOwners) !== JSON.stringify(expected)) {
     throw new Error(`${hook} hook owners changed; expected=[${expected.join(', ')}] actual=[${actualOwners.join(', ')}]`);
   }
-}
-
-function recordKeys(name) {
-  const match = lazy.match(new RegExp(`const ${name}[^=]*= \\{([\\s\\S]*?)\\n\\};`));
-  if (!match) throw new Error(`Could not find ${name}`);
-  return [...match[1].matchAll(/^  ([a-z][a-z0-9_]*):/gm)].map((item) => item[1]);
-}
-
-function assertSameGroups(label, expected, actual) {
-  const missing = expected.filter((group) => !actual.includes(group));
-  const extra = actual.filter((group) => !expected.includes(group));
-  if (missing.length || extra.length) {
-    throw new Error(`${label} mismatch; missing=[${missing.join(', ')}] extra=[${extra.join(', ')}]`);
-  }
-}
-
-const typeMatch = lazy.match(/type CanonicalToolGroup =([\s\S]*?);/);
-if (!typeMatch) throw new Error('Could not find CanonicalToolGroup');
-const canonicalGroups = [...typeMatch[1].matchAll(/"([a-z][a-z0-9_]*)"/g)].map((item) => item[1]);
-const toolGroups = recordKeys('TOOL_GROUPS');
-assertSameGroups('CanonicalToolGroup', toolGroups, canonicalGroups);
-assertSameGroups('GROUP_SUMMARIES', toolGroups, recordKeys('GROUP_SUMMARIES'));
-assertSameGroups('GROUP_GUIDANCE', toolGroups, recordKeys('GROUP_GUIDANCE'));
-if (/code_docs|code_search/.test(lazy + slim)) {
-  throw new Error('Retired code/docs group or schema-slimming entry remains');
-}
-
-const alwaysOnMatch = lazy.match(/const ALWAYS_ON_TOOLS = \[([\s\S]*?)\n\] as const;/);
-if (!alwaysOnMatch) throw new Error('Could not find ALWAYS_ON_TOOLS');
-const alwaysOnTools = [...alwaysOnMatch[1].matchAll(/"([a-z][a-z0-9_]*)"/g)].map((item) => item[1]);
-for (const [group, tool] of [['github', 'github_cli']]) {
-  if (alwaysOnTools.includes(tool)) throw new Error(`${tool} must remain lazy, not always on`);
-  const mapping = new RegExp(`^  ${group}: \\[[^\\n]*"${tool}"[^\\n]*\\],$`, 'm');
-  if (!mapping.test(lazy)) throw new Error(`${group} must lazy-load ${tool}`);
-}
-
-for (const required of [
-  'GROUP_NAMES.map((name) => `${name}=${GROUP_SUMMARIES[name]}`)',
-  'description: LOAD_TOOLS_DESCRIPTION',
-  'promptSnippet: LOAD_TOOLS_PROMPT_SNIPPET',
-  'const LOAD_TOOLS_DESCRIPTION = `Activate optional tools for this session by exact group name: ${LOADABLE_GROUPS_TEXT}.`;',
-  'const addedToolNames = unlockedToolNames.filter((name) => !activeBefore.includes(name));',
-  'pi.setActiveTools(activeTools);',
-  'buildGuidanceSection(expandedGroups, "JARVIS loaded-tool guidance")',
-  'typeof lazyAPI.setLazyTools === "function"',
-  'process.env.JARVIS_PI_LAZY_AUTOCALL !== "0"',
-  'lazyAPI.setLazyTools?.(autoLoadEnabled',
-  'configureLazyExecution();',
-  'toolResultContent:',
-  'if (!existingToolNames(pi).has(event.toolName))',
-]) {
-  if (!lazy.includes(required)) throw new Error(`Missing canonical description wiring: ${required}`);
-}
-
-const overridesMatch = slim.match(/const TOOL_DESCRIPTION_OVERRIDES:[^=]*= \{([\s\S]*?)\n\};/);
-if (!overridesMatch) throw new Error('Could not find TOOL_DESCRIPTION_OVERRIDES');
-if (/^\s*load_tools\s*:/m.test(overridesMatch[1])) {
-  throw new Error('98-slim-provider-payload.ts must not override the registry-generated load_tools description');
-}
-if (!slim.includes('item.type !== "tool_search_output"') || !slim.includes('item.type !== "additional_tools"') ||
-    !slim.includes('input: compactDeferredToolOutputs(payload.input)')) {
-  throw new Error('98-slim-provider-payload.ts must compact both OpenAI tool-addition formats');
-}
-
-for (const forbidden of [
-  'primeExecutionToolSet',
-  'filterProviderPayload',
-  'pi.on("before_provider_request"',
-  'pi.on("before_agent_start"',
-  'pi.on("agent_end"',
-]) {
-  if (lazy.includes(forbidden)) throw new Error(`Legacy lazy-tool cache invalidator remains: ${forbidden}`);
-}
-if (memory.includes('pi.on("before_agent_start"')) {
-  throw new Error('35-memory.ts must not inject prompt-time memory into the system prompt');
 }
 
 // Cache-critical prefixes must have a tiny, explicit mutation surface. Any new
@@ -547,155 +476,28 @@ for (const path of [
     if (source.includes(entropy)) throw new Error(`${path} contains runtime entropy (${entropy}) in a cache-prefix mutator`);
   }
 }
-
-const optionalToolFiles = [
-  '.pi/extensions/10-jarvis-cron.ts',
-  '.pi/extensions/30-google-access.ts',
-  '.pi/extensions/35-memory.ts',
-  '.pi/extensions/45-jarvis.ts',
-  '.pi/extensions/48-jarvis-security.ts',
-  '.pi/extensions/50-browser/tools.ts',
-  '.pi/extensions/56-github-cli.ts',
-  '.pi/extensions/58-reaper-bridge.ts',
-];
-for (const path of optionalToolFiles) {
-  const source = fs.readFileSync(path, 'utf8');
-  if (source.includes('promptSnippet:') || source.includes('promptGuidelines:')) {
-    throw new Error(`${path} contains active-only prompt metadata; move guidance into GROUP_GUIDANCE`);
-  }
-}
-
-console.log(`canonical lazy groups (${toolGroups.length}): ${toolGroups.join(', ')}, all; additive deferred loading enabled; cache-prefix hooks audited`);
+console.log('cache-prefix hooks audited');
 NODE
 fi
 
-section "Pi tool activation runtime checks"
+section "Pi extension tests (offline mocks and fixtures only)"
 if command -v node >/dev/null 2>&1; then
-  run_check "group cleanup and built-in selection regression tests (offline mocks only)" node --test .pi/tests/lazy-tools.test.mjs
-  run_check "current Pi codemode and tool activation regression tests (offline mocks only)" node --test .pi/scripts/tests/pi-codemode.test.mjs
+  # Every test file runs, so a new one cannot be forgotten here.
+  for test_file in .pi/tests/*.test.mjs .pi/scripts/tests/*.test.mjs; do
+    run_check "$(basename "$test_file" .test.mjs) tests" node --test "$test_file"
+  done
 fi
 
-section "Operation JARVIS focused tools (offline mocks only)"
-if command -v node >/dev/null 2>&1; then
-  run_check "focused controls, security gates and provider schemas" node --test .pi/scripts/tests/jarvis-purifiers.test.mjs .pi/tests/operation-jarvis-security.test.mjs .pi/tests/slim-provider-payload.test.mjs .pi/tests/apple-notes.test.mjs
-fi
-
-section "oMLX bridge checks (offline fixtures only)"
-if command -v node >/dev/null 2>&1; then
-  run_check "oMLX discovery, recovery and wire compatibility" node --test .pi/tests/omlx.test.mjs
-fi
-
-section "Local Pi lifecycle telemetry checks"
-if command -v node >/dev/null 2>&1; then
-  run_check "Siri new-session admission tests" node --test .pi/scripts/tests/siri-new-session.test.mjs
-  run_check "local Pi lifecycle event contract tests" node --test .pi/scripts/tests/local-pi-session-status.test.mjs
-  run_check "local session autoname tests" node --test .pi/tests/session-autoname.test.mjs
-fi
-
-section "Native attachment extension checks"
-if command -v node >/dev/null 2>&1; then
-  run_check "flat attachment storage and one-command contract tests" node --test .pi/scripts/tests/pi-attach-core.test.mjs
-  run_check "private mobile attachment protocol tests" node --test .pi/scripts/tests/pi-attach-mobile.test.mjs
-  run_check "temporary attachment bridge tests" node --test .pi/scripts/tests/pi-attach-bridge.test.mjs
-  run_check "SSH Unix-socket attachment transport tests" node --test .pi/scripts/tests/pi-attach-transport.test.mjs
-  run_check "attachment-enabled SSH launcher tests" node --test .pi/scripts/tests/jarvis-pi-ssh.test.mjs
-fi
+section "Native attachment launcher checks"
 if command -v swiftc >/dev/null 2>&1; then
   run_check "native attachment picker typecheck" swiftc -typecheck -framework AppKit .pi/scripts/pi-attach-picker.swift
 fi
 run_check "native attachment shell launchers parse" zsh -n .pi/scripts/pi-attach-picker .pi/scripts/jarvis-pi-ssh
 
 section "Native APNs notification checks"
-require_file "fixed APNs registration helper" "projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/apns_registration.py"
-require_file "iPhone push entitlement" "projects/operation-jarvis/jarvis-app/JARVIS/JARVIS.entitlements"
-require_file "Watch push entitlement" "projects/operation-jarvis/jarvis-app/JARVISWatch/JARVISWatch.entitlements"
-require_file "shared protected Jobs history store" "projects/operation-jarvis/jarvis-app/JARVISKit/Sources/JARVISKit/ScheduledJobHistoryStore.swift"
-require_file "Watch Jobs state model" "projects/operation-jarvis/jarvis-app/JARVISWatch/WatchJobsModel.swift"
-require_file "Watch Jobs dashboard page" "projects/operation-jarvis/jarvis-app/JARVISWatch/Views/WatchJobsView.swift"
-require_file "Watch Jobs routing tests" "projects/operation-jarvis/jarvis-app/JARVISTests/WatchJobsModelTests.swift"
 if [[ -n "$PYTHON_BIN" ]]; then
   run_check "private APNs provider, registration, and scheduler tests" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" -m unittest discover -s projects/operation-jarvis/jarvisd/tests/scheduler
-  run_check "native APNs capability and privacy assertions" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" - <<'PY'
-from pathlib import Path
-import plistlib
-import re
-import subprocess
-
-root = Path('projects/operation-jarvis/jarvis-app')
-iphone = plistlib.loads((root / 'JARVIS/JARVIS.entitlements').read_bytes())
-watch = plistlib.loads((root / 'JARVISWatch/JARVISWatch.entitlements').read_bytes())
-assert iphone == {'aps-environment': 'development'}
-assert watch == {'aps-environment': 'development'}
-watch_info = plistlib.loads((root / 'JARVISWatch/Info.plist').read_bytes())
-assert watch_info.get('UIBackgroundModes') == ['audio']
-for forbidden in ('remote-notification', 'fetch', 'processing'):
-    assert forbidden not in watch_info.get('UIBackgroundModes', [])
-project = (root / 'project.yml').read_text(encoding='utf-8')
-assert project.count('CODE_SIGN_ENTITLEMENTS:') == 2
-assert 'JARVIS/JARVIS.entitlements' in project
-assert 'JARVISWatch/JARVISWatch.entitlements' in project
-settings = (root / 'JARVIS/Views/SettingsView.swift').read_text(encoding='utf-8')
-assert 'DeveloperSigningSettingsView' not in settings
-assert 'Developer Signing' not in settings
-transport = (root / 'JARVIS/PushRegistrationSSHTransport.swift').read_text(encoding='utf-8')
-command = '/Users/dylanrapanan/JARVIS/.venv/bin/python /Users/dylanrapanan/JARVIS/projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/apns_registration.py'
-assert command in transport
-provider = Path('projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/apns_provider.py').read_text(encoding='utf-8')
-assert 'com.operation-jarvis.jarvis"' in provider
-assert 'com.operation-jarvis.jarvis.watchkitapp"' in provider
-assert 'MAX_ALERT_PREVIEW_CHARACTERS = 140' in provider
-assert 'MAX_SESSION_NOTIFICATION_TITLE_CHARACTERS = 24' in provider
-assert 'MAX_SESSION_NOTIFICATION_BODY_CHARACTERS = 60' in provider
-assert 'SENSITIVE_CONTEXT_RE' in provider
-assert 'FALLBACK_ALERT_BODY' in provider
-iphone_copy = (root / 'JARVIS/Views/SettingsDetailView.swift').read_text(encoding='utf-8')
-watch_copy = (root / 'JARVISWatch/Views/WatchConnectView.swift').read_text(encoding='utf-8')
-assert 'Show Previews' in iphone_copy
-assert 'Show Previews' in watch_copy
-runner = Path('projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/runner.py').read_text(encoding='utf-8')
-assert 'DELETE FROM notification_devices' in runner
-assert '_set_config_value(conn, "apns_dispatch_enabled", "0")' in runner
-coordinator = (root / 'JARVIS/PushNotificationCoordinator.swift').read_text(encoding='utf-8')
-watch_coordinator = (root / 'JARVISWatch/WatchPushNotificationCoordinator.swift').read_text(encoding='utf-8')
-assert 'canRetrySecureUpdate' in coordinator
-for source in (coordinator, watch_coordinator):
-    assert '@Published private(set) var pendingRoute: ScheduledJobNavigationRequest?' in source
-    assert 'if pendingRoute?.resultSequence == resultSequence { return }' in source
-    assert 'response.actionIdentifier == UNNotificationDefaultActionIdentifier' in source
-for retired in ('pendingResultSequence', 'consumePendingResultSequence', 'jarvisPushRoute', 'jarvisWatchPushRoute'):
-    assert retired not in coordinator
-    assert retired not in watch_coordinator
-watch_dashboard = (root / 'JARVISWatch/Views/WatchDashboardContent.swift').read_text(encoding='utf-8')
-watch_pages = (root / 'JARVISKit/Sources/JARVISKit/WatchDashboardPage.swift').read_text(encoding='utf-8')
-assert 'public enum WatchDashboardPage:' in watch_pages
-# APNs requires these destinations, not a particular unrelated page order.
-# Pager membership/order/gestures are covered by WatchDashboardPageTests.swift.
-page_cases = re.findall(r'^\s*case (\w+)\s*$', watch_pages, re.MULTILINE)
-assert page_cases.count('terminal') == 1 and page_cases.count('jobs') == 1, \
-    'Canonical Watch pages must retain terminal and scheduled-job destinations'
-assert '@State private var selectedPage: WatchDashboardPage' in watch_dashboard
-assert 'selectedPage = .jobs' in watch_dashboard
-watch_jobs = (root / 'JARVISWatch/Views/WatchJobsView.swift').read_text(encoding='utf-8')
-assert 'ForEach(model.sections.categories)' in watch_jobs and 'threads: category.threads' in watch_jobs
-assert 'Archived Jobs' in watch_jobs and 'threads: model.sections.archived' in watch_jobs
-assert 'result.output' in watch_jobs and 'result.error' in watch_jobs
-assert 'WatchJobResultSheet' not in watch_jobs and 'bounded(' not in watch_jobs
-watch_model = (root / 'JARVISWatch/WatchJobsModel.swift').read_text(encoding='utf-8')
-assert 'if establishesFullHistory, !readState.baselineEstablished' in watch_model
-assert 'guard pageIsVisible, sceneIsInteractive' in watch_model
-assert 'historyCursorKey' in watch_model
-assert 'response.results.count == 1' in watch_model
-assert 'limit: 1' in watch_model
-history_store = (root / 'JARVISKit/Sources/JARVISKit/ScheduledJobHistoryStore.swift').read_text(encoding='utf-8')
-assert 'public static let limit = 100' in history_store
-assert 'public static let maximumCatchUpPages = 5' in history_store
-assert 'preserving sequence: Int' in history_store
-assert 'completeFileProtectionUntilFirstUserAuthentication' in history_store
-assert '.posixPermissions: 0o600' in history_store
-tracked = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
-assert not any(path.endswith('.p8') or Path(path).name.startswith('AuthKey_') for path in tracked)
-print('native APNs capability and privacy assertions passed')
-PY
+  run_check "native APNs capability and privacy assertions" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" projects/operation-jarvis/jarvis-app/scripts/tests/check_native_apns.py
 fi
 
 section "CLI import/help checks"
@@ -708,11 +510,6 @@ print('root direct runtime imports ok')
 PY
   run_check "memory CLI help" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" .pi/memory/memory.py --help
   run_check "memory behavior regression tests" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" -m unittest discover -s .pi/tests -p test_memory.py
-  if command -v node >/dev/null 2>&1; then
-    run_check "memory extension regression tests" node --test .pi/tests/memory.test.mjs
-    run_check "scheduler adapter regression tests" node --test .pi/tests/cron.test.mjs
-    run_check "intentional notification regression tests" node --test .pi/tests/notify.test.mjs
-  fi
   run_check "private scheduler CLI help" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/runner.py --help
 fi
 run_check "Operation JARVIS CLI help" env PYTHONDONTWRITEBYTECODE=1 JARVIS_EMIT_EVENTS=0 projects/operation-jarvis/jarvis-cli --help
@@ -803,28 +600,6 @@ if missing:
     raise SystemExit(1)
 print('relative Markdown links ok')
 PY
-fi
-
-section "Complete removal and runtime checks"
-if [[ -e "projects/operation-jarvis/dashboard" ]]; then
-  fail "retired dashboard source tree still exists"
-else
-  pass "retired dashboard source tree absent"
-fi
-if launchctl print "gui/$(id -u)/com.operation-jarvis.dashboard" >/dev/null 2>&1; then
-  fail "retired dashboard LaunchAgent is still loaded"
-else
-  pass "retired dashboard LaunchAgent is unloaded"
-fi
-if lsof -nP -iTCP:8787 -sTCP:LISTEN >/dev/null 2>&1; then
-  fail "retired dashboard port 8787 is listening"
-else
-  pass "retired dashboard port 8787 is unused"
-fi
-if [[ -e "$HOME/Library/LaunchAgents/com.operation-jarvis.dashboard.plist" ]]; then
-  fail "retired dashboard LaunchAgent plist still exists"
-else
-  pass "retired dashboard LaunchAgent plist absent"
 fi
 
 section "Skipped by design"

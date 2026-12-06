@@ -1,0 +1,26 @@
+#!/bin/sh
+# Runs the read-only Pi smoke test when a commit touches the Pi harness.
+# Enable once per clone:  git config core.hooksPath .pi/git-hooks
+# Skip for one commit:    git commit --no-verify
+#
+# The smoke test checks the working tree, not the staged snapshot, so keep
+# unrelated half-finished edits out of .pi/ when committing.
+set -eu
+
+git diff --cached --quiet --diff-filter=ACMRD -- .pi && exit 0
+
+root=$(git rev-parse --show-toplevel)
+# Hooks inherit the commit's index and repository variables; tests that run git
+# in temporary directories must not see them.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+cd "$root"
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+if bash .pi/smoke-test.sh >"$log" 2>&1; then
+  tail -n 1 "$log"
+  exit 0
+fi
+grep -A 14 'FAIL' "$log" >&2 || cat "$log" >&2
+printf '\npre-commit: .pi/smoke-test.sh failed. Fix it, or bypass once with --no-verify.\n' >&2
+exit 1
