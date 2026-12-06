@@ -1,79 +1,36 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
+import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { findAncestorFile, parseDotEnvFile } from "./lib/env";
+import { findAncestorFile, parseDotEnv } from "./lib/env";
+import { execScoped, type ScopedExec } from "./lib/exec";
 import { truncate } from "./lib/text";
 
-const ACTIONS = [
-  "status",
-  "services",
-  "help",
-  "schema",
-  "call",
-  "calendar_events",
-  "drive_download_folder",
-  "raw",
-  "auth",
-  "api",
-] as const;
-function StringEnum(values: readonly string[], options?: Record<string, unknown>) {
-  return Type.Union(values.map((value) => Type.Literal(value)), options);
+const ACTIONS = ["call", "help", "schema", "calendar_events", "drive_download_folder", "raw", "auth"] as const;
+const CALENDAR_WINDOWS = ["today", "tomorrow", "week", "upcoming"] as const;
+
+// gws authenticates with its own OAuth store. Only GOOGLE_WORKSPACE_* overrides
+// from .env are passed on, and only to the gws child: nothing is exported into
+// Pi's environment, where every bash command would inherit it.
+function gwsEnvironment(cwd: string): NodeJS.ProcessEnv {
+  const dotenv = parseDotEnv(findAncestorFile(cwd, ".env"));
+  const scoped = Object.fromEntries(Object.entries(dotenv).filter(([key, value]) => key.startsWith("GOOGLE_WORKSPACE_") && value));
+  return { ...scoped, ...process.env };
 }
 
-function firstNonEmptyLine(pathValue: string | undefined): string | undefined {
-  if (!pathValue) return undefined;
-  const path = resolve(pathValue.replace(/^~(?=\/|$)/, process.env.HOME ?? ""));
-  if (!existsSync(path)) return undefined;
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const candidate = line.trim();
-    if (candidate) return candidate;
-  }
-  return undefined;
+function gwsExecutable(): string {
+  const candidates = [process.env.GOOGLE_WORKSPACE_CLI_BIN, process.env.GWS_BIN, "/opt/homebrew/bin/gws", "/usr/local/bin/gws"];
+  return candidates.find((candidate) => candidate && existsSync(candidate)) ?? "gws";
 }
 
-function loadGoogleEnv(cwd: string): { envPath?: string; apiKey?: string; apiKeySource?: string; dotenv: Record<string, string> } {
-  const envPath = findAncestorFile(cwd, ".env");
-  const dotenv = parseDotEnvFile(envPath);
-
-  for (const [key, value] of Object.entries(dotenv)) {
-    if (key.startsWith("GOOGLE_") && value && !process.env[key]) {
-      process.env[key] = value;
-    }
-  }
-
-  let apiKey = (process.env.GOOGLE_API_KEY || dotenv.GOOGLE_API_KEY || "").trim();
-  let apiKeySource = apiKey ? "GOOGLE_API_KEY" : undefined;
-  if (!apiKey) {
-    const apiKeyFile = (
-      process.env.GOOGLE_API_KEY_FILE ||
-      process.env.GOOGLE_API_KEY_PATH ||
-      dotenv.GOOGLE_API_KEY_FILE ||
-      dotenv.GOOGLE_API_KEY_PATH ||
-      ""
-    ).trim();
-    const fileKey = firstNonEmptyLine(apiKeyFile);
-    if (fileKey) {
-      apiKey = fileKey;
-      apiKeySource = apiKeyFile;
-      if (!process.env.GOOGLE_API_KEY) process.env.GOOGLE_API_KEY = fileKey;
-    }
-  }
-
-  return { envPath, apiKey: apiKey || undefined, apiKeySource, dotenv };
-}
-
-function redactText(text: string, secrets: Array<string | undefined>): string {
-  let redacted = text;
-  for (const secret of secrets) {
-    if (!secret || secret.length < 6) continue;
-    redacted = redacted.split(secret).join("<redacted>");
-  }
-  redacted = redacted.replace(/("(?:key|apiKey|api_key|developerKey|access_token|refresh_token|token|client_secret)"\s*:\s*")[^"]+(")/gi, "$1<redacted>$2");
-  redacted = redacted.replace(/((?:key|api_key|apiKey|developerKey|access_token|refresh_token|token|client_secret)=)[^&\s]+/gi, "$1<redacted>");
-  return redacted;
+function redactText(text: string): string {
+  return text
+    .replace(/("(?:key|apiKey|api_key|developerKey|access_token|refresh_token|token|client_secret)"\s*:\s*")[^"]+(")/gi, "$1<redacted>$2")
+    .replace(/((?:key|api_key|apiKey|developerKey|access_token|refresh_token|token|client_secret)=)[^&\s]+/gi, "$1<redacted>");
 }
 
 function shellQuote(value: string): string {
@@ -81,8 +38,8 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-function shellJoin(args: string[]): string {
-  return args.map(shellQuote).join(" ");
+function commandText(args: string[]): string {
+  return ["gws", ...args.map((arg) => shellQuote(redactText(arg)))].join(" ");
 }
 
 function splitShellWords(input: string): string[] {
@@ -90,92 +47,17 @@ function splitShellWords(input: string): string[] {
   let current = "";
   let quote: "'" | '"' | undefined;
   let escaping = false;
-
   for (const char of input) {
-    if (escaping) {
-      current += char;
-      escaping = false;
-      continue;
-    }
-    if (char === "\\" && quote !== "'") {
-      escaping = true;
-      continue;
-    }
-    if (quote) {
-      if (char === quote) quote = undefined;
-      else current += char;
-      continue;
-    }
-    if (char === "'" || char === '"') {
-      quote = char;
-      continue;
-    }
-    if (/\s/.test(char)) {
-      if (current) {
-        words.push(current);
-        current = "";
-      }
-      continue;
-    }
-    current += char;
+    if (escaping) { current += char; escaping = false; }
+    else if (char === "\\" && quote !== "'") escaping = true;
+    else if (quote) { if (char === quote) quote = undefined; else current += char; }
+    else if (char === "'" || char === '"') quote = char;
+    else if (/\s/.test(char)) { if (current) { words.push(current); current = ""; } }
+    else current += char;
   }
-  if (escaping) current += "\\";
   if (quote) throw new Error("Unclosed quote in command string");
   if (current) words.push(current);
   return words;
-}
-
-function normalizeParts(value: any): string[] {
-  if (Array.isArray(value)) return value.map((part) => String(part)).filter((part) => part.length > 0);
-  if (typeof value === "string" && value.trim()) {
-    const trimmed = value.trim();
-    if (trimmed.includes(" ")) return splitShellWords(trimmed);
-    if (trimmed.includes(".")) return trimmed.split(".").filter(Boolean);
-    return [trimmed];
-  }
-  return [];
-}
-
-function buildWorkspacePath(params: any): string[] {
-  const explicitPath = normalizeParts(params.path);
-  if (explicitPath.length) return explicitPath;
-
-  const parts: string[] = [];
-  if (params.service) parts.push(String(params.service));
-  parts.push(...normalizeParts(params.resources));
-  if (!params.resources) parts.push(...normalizeParts(params.resource));
-  parts.push(...normalizeParts(params.subresources));
-  if (!params.subresources) parts.push(...normalizeParts(params.subresource));
-  if (params.method) parts.push(String(params.method));
-  return parts.filter(Boolean);
-}
-
-function appendJsonFlag(args: string[], flag: string, value: any): void {
-  if (value === undefined || value === null || value === "") return;
-  if (typeof value === "string") {
-    args.push(flag, value);
-    return;
-  }
-  args.push(flag, JSON.stringify(value));
-}
-
-function appendWorkspaceCommonFlags(args: string[], params: any, cwd: string): void {
-  if (params.format) args.push("--format", String(params.format));
-  if (params.apiVersion) args.push("--api-version", String(params.apiVersion));
-  if (params.sanitize) args.push("--sanitize", String(params.sanitize));
-  if (params.pageAll) args.push("--page-all");
-  if (params.pageLimit !== undefined) args.push("--page-limit", String(params.pageLimit));
-  if (params.pageDelay !== undefined) args.push("--page-delay", String(params.pageDelay));
-  if (params.dryRun) args.push("--dry-run");
-  if (params.upload) args.push("--upload", resolvePath(cwd, String(params.upload)));
-  if (params.uploadContentType) args.push("--upload-content-type", String(params.uploadContentType));
-  const outputPath = params.output ?? params.out;
-  if (outputPath) {
-    const resolved = resolvePath(cwd, String(outputPath));
-    mkdirSync(dirname(resolved), { recursive: true });
-    args.push("--output", resolved);
-  }
-  if (params.rawFlags) args.push(...splitShellWords(String(params.rawFlags)));
 }
 
 function resolvePath(cwd: string, pathValue: string): string {
@@ -183,185 +65,145 @@ function resolvePath(cwd: string, pathValue: string): string {
   return resolve(cwd, pathValue);
 }
 
-function isCalendarEventsListPath(path: string[]): boolean {
-  return path.length >= 3 && path[0] === "calendar" && path[1] === "events" && path[2] === "list";
+/**
+ * Earlier schemas accepted several spellings per parameter. They are folded
+ * into the canonical names here so the schema the model sees stays small while
+ * calls written from older context still work. Validation runs afterwards.
+ */
+export function prepareGoogleArguments(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  try { return foldLegacyArguments(raw as Record<string, any>); }
+  catch { return raw; } // validation reports anything still invalid
 }
 
-function toRfc3339(value: any, boundary: "start" | "end"): string | undefined {
-  if (value === undefined || value === null || value === "") return undefined;
-  const text = String(value).trim();
-  if (!text) return undefined;
+function foldLegacyArguments(raw: Record<string, any>): Record<string, any> {
+  const p: Record<string, any> = { ...raw };
+  const fold = (from: string, to: string) => {
+    if (p[from] !== undefined && p[to] === undefined) p[to] = p[from];
+    delete p[from];
+  };
+  delete p.product;
+  fold("json", "body");
+  fold("start", "timeMin");
+  fold("end", "timeMax");
+  fold("dest", "destination");
+  if (typeof p.command === "string" && p.args === undefined) p.args = splitShellWords(p.command).filter((word, index) => !(index === 0 && word === "gws"));
+  delete p.command;
+  const legacyPath = [p.service, ...[p.resources ?? p.resource].flat(), ...[p.subresources ?? p.subresource].flat(), p.method]
+    .filter((part) => typeof part === "string" && part.trim());
+  if (p.path === undefined && legacyPath.length) p.path = legacyPath;
+  for (const key of ["service", "resource", "resources", "subresource", "subresources", "method"]) delete p[key];
+  if (typeof p.path === "string") p.path = p.path.includes(" ") ? splitShellWords(p.path) : p.path.split(".").filter(Boolean);
+  if (p.action === "drive_download_folder") {
+    fold("fileId", "folderId");
+    fold("id", "folderId");
+    fold("name", "folderName");
+  }
+  if (["status", "services"].includes(p.action)) p.action = "help";
+  if (p.action === "api" || p.action === undefined) p.action = p.args ? "raw" : p.target ? "schema" : p.path ? "call" : "help";
+  return p;
+}
 
+function toRfc3339(value: unknown, boundary: "start" | "end"): string | undefined {
+  const text = String(value ?? "").trim();
+  if (!text) return undefined;
   const dateOnly = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (dateOnly) {
-    const year = Number(dateOnly[1]);
-    const month = Number(dateOnly[2]) - 1;
-    const day = Number(dateOnly[3]);
-    const date =
-      boundary === "start"
-        ? new Date(year, month, day, 0, 0, 0, 0)
-        : new Date(year, month, day, 23, 59, 59, 999);
+    const [year, month, day] = [Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])];
+    const date = boundary === "start" ? new Date(year, month, day, 0, 0, 0, 0) : new Date(year, month, day, 23, 59, 59, 999);
     return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
   }
-
   const parsed = new Date(text);
-  if (Number.isNaN(parsed.getTime())) return text;
-  return parsed.toISOString();
+  return Number.isNaN(parsed.getTime()) ? text : parsed.toISOString();
 }
 
-function calendarRangeForWhen(whenValue: any): { timeMin?: string; timeMax?: string } {
-  const when = String(whenValue ?? "").trim().toLowerCase();
-  if (!when) return {};
-
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-  if (when === "today") return { timeMin: todayStart.toISOString(), timeMax: todayEnd.toISOString() };
-  if (when === "tomorrow") {
-    const tomorrowStart = new Date(todayStart);
-    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
-    const tomorrowEnd = new Date(todayEnd);
-    tomorrowEnd.setDate(tomorrowEnd.getDate() + 1);
-    return { timeMin: tomorrowStart.toISOString(), timeMax: tomorrowEnd.toISOString() };
-  }
-  if (when === "week" || when === "next7d" || when === "next-7d" || when === "next_7_days") {
-    const weekEnd = new Date(now);
-    weekEnd.setDate(weekEnd.getDate() + 7);
-    return { timeMin: now.toISOString(), timeMax: weekEnd.toISOString() };
-  }
-  if (when === "upcoming" || when === "next") {
-    return { timeMin: now.toISOString() };
-  }
-
-  return {};
+function calendarWindow(when: unknown, now = new Date()): { timeMin?: string; timeMax?: string } {
+  const value = String(when ?? "").trim().toLowerCase();
+  if (!value) return {};
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const shift = (date: Date, days: number) => { const copy = new Date(date); copy.setDate(copy.getDate() + days); return copy; };
+  if (value === "today") return { timeMin: dayStart.toISOString(), timeMax: dayEnd.toISOString() };
+  if (value === "tomorrow") return { timeMin: shift(dayStart, 1).toISOString(), timeMax: shift(dayEnd, 1).toISOString() };
+  if (value === "week") return { timeMin: now.toISOString(), timeMax: shift(now, 7).toISOString() };
+  if (value === "upcoming") return { timeMin: now.toISOString() };
+  // A silently ignored window would return the wrong events with no warning.
+  throw new Error(`Unknown calendar window "${value}". Use ${CALENDAR_WINDOWS.join(", ")}, or timeMin/timeMax.`);
 }
 
-function withCalendarEventsDefaults(path: string[], params: any, mergedParams: Record<string, any>): Record<string, any> {
-  if (!isCalendarEventsListPath(path)) return mergedParams;
-
-  const output: Record<string, any> = { ...mergedParams };
-
-  if (output.calendarId === undefined && params.calendarId !== undefined) output.calendarId = params.calendarId;
-  if (output.calendarId === undefined) output.calendarId = "primary";
-
-  if (output.timeZone === undefined && params.timeZone !== undefined) output.timeZone = params.timeZone;
-  if (output.q === undefined && params.q !== undefined) output.q = params.q;
-  if (output.maxResults === undefined && params.maxResults !== undefined) output.maxResults = params.maxResults;
-  if (output.singleEvents === undefined && params.singleEvents !== undefined) output.singleEvents = params.singleEvents;
-  if (output.orderBy === undefined && params.orderBy !== undefined) output.orderBy = params.orderBy;
-
-  if (output.timeMin !== undefined) output.timeMin = toRfc3339(output.timeMin, "start") ?? output.timeMin;
-  if (output.timeMax !== undefined) output.timeMax = toRfc3339(output.timeMax, "end") ?? output.timeMax;
-
-  if (output.timeMin === undefined) {
-    const topLevelTimeMin = toRfc3339(params.timeMin ?? params.start, "start");
-    if (topLevelTimeMin !== undefined) output.timeMin = topLevelTimeMin;
-  }
-  if (output.timeMax === undefined) {
-    const topLevelTimeMax = toRfc3339(params.timeMax ?? params.end, "end");
-    if (topLevelTimeMax !== undefined) output.timeMax = topLevelTimeMax;
-  }
-
-  if (output.timeMin === undefined && output.timeMax === undefined) {
-    const quickRange = calendarRangeForWhen(params.when);
-    if (quickRange.timeMin !== undefined) output.timeMin = quickRange.timeMin;
-    if (quickRange.timeMax !== undefined) output.timeMax = quickRange.timeMax;
-  }
-
-  if (output.timeMin === undefined && output.timeMax === undefined) output.timeMin = new Date().toISOString();
-  if (output.singleEvents === undefined) output.singleEvents = true;
-  if (output.orderBy === undefined && output.singleEvents !== false) output.orderBy = "startTime";
-  if (output.maxResults === undefined) output.maxResults = 25;
-
-  return output;
+function calendarParams(p: any, base: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = { ...base };
+  for (const key of ["calendarId", "timeZone", "q", "maxResults"]) if (out[key] === undefined && p[key] !== undefined) out[key] = p[key];
+  out.calendarId ??= "primary";
+  out.timeMin = toRfc3339(out.timeMin ?? p.timeMin, "start");
+  out.timeMax = toRfc3339(out.timeMax ?? p.timeMax, "end");
+  if (out.timeMin === undefined && out.timeMax === undefined) Object.assign(out, calendarWindow(p.when));
+  if (out.timeMin === undefined && out.timeMax === undefined) out.timeMin = new Date().toISOString();
+  out.singleEvents ??= true;
+  if (out.orderBy === undefined && out.singleEvents !== false) out.orderBy = "startTime";
+  out.maxResults ??= 25;
+  return Object.fromEntries(Object.entries(out).filter(([, value]) => value !== undefined));
 }
 
-function buildWorkspaceArgs(params: any, cwd: string): { action: string; args: string[] } {
-  let action = String(params.action || "").trim().toLowerCase();
-  if (!action || action === "api") {
-    if (params.command || params.args) action = "raw";
-    else if (params.target || params.schema) action = "schema";
-    else if (params.path || params.service || params.method) action = "call";
-    else if (params.calendarId !== undefined || params.when !== undefined || params.timeMin !== undefined || params.timeMax !== undefined || params.start !== undefined || params.end !== undefined) action = "calendar_events";
-    else action = "services";
-  }
+export function buildWorkspaceArgs(p: any, cwd: string): string[] {
+  const args = buildUncheckedArgs(p, cwd);
+  const auth = args.indexOf("auth");
+  if (auth >= 0 && args.indexOf("export", auth) > auth) throw new Error("`gws auth export` prints decrypted credentials and is blocked.");
+  return args;
+}
 
-  if (action === "status") return { action, args: ["--help"] };
-  if (action === "services") return { action, args: ["--help"] };
-
-  if (action === "help") {
-    const path = buildWorkspacePath(params);
-    const args = path.length ? path : ["--help"];
-    if (args.at(-1) !== "--help") args.push("--help");
-    return { action, args };
-  }
-
+function buildUncheckedArgs(p: any, cwd: string): string[] {
+  const action = String(p.action);
+  if (action === "help") return [...(Array.isArray(p.path) ? p.path.map(String) : []), "--help"];
   if (action === "schema") {
-    const target = String(params.target || params.schema || buildWorkspacePath(params).join(".")).trim();
-    if (!target) throw new Error("workspace schema requires target, e.g. drive.files.list");
-    const args = ["schema", target];
-    if (params.resolveRefs) args.push("--resolve-refs");
-    return { action, args };
+    const target = String(p.target || (Array.isArray(p.path) ? p.path.join(".") : "")).trim();
+    if (!target) throw new Error("schema requires target, e.g. drive.files.list");
+    return ["schema", target, ...(p.resolveRefs ? ["--resolve-refs"] : [])];
+  }
+  if (action === "auth") {
+    const scopes = Array.isArray(p.scopes) ? p.scopes.map(String).join(",") : String(p.scopes ?? "").trim();
+    return ["auth", ...(p.authAction ? [String(p.authAction)] : []), ...(scopes ? ["--scopes", scopes] : [])];
   }
 
-  if (action === "auth") {
-    const args = ["auth"];
-    const authAction = params.authAction ?? params.subcommand ?? params.method;
-    if (authAction) args.push(String(authAction));
-    if (Array.isArray(params.scopes) && params.scopes.length) args.push("--scopes", params.scopes.map(String).join(","));
-    else if (typeof params.scopes === "string" && params.scopes.trim()) args.push("--scopes", params.scopes.trim());
-    if (Array.isArray(params.positional)) args.push(...params.positional.map(String));
-    if (params.rawFlags) args.push(...splitShellWords(String(params.rawFlags)));
-    return { action, args };
+  if (action === "raw") {
+    if (!Array.isArray(p.args) || !p.args.length) throw new Error("raw requires args");
+    return p.args.map(String);
   }
 
   let args: string[];
-  if (action === "raw") {
-    if (Array.isArray(params.args)) args = params.args.map(String).filter(Boolean);
-    else if (params.command) args = splitShellWords(String(params.command));
-    else throw new Error("workspace raw requires args or command");
-    if (args[0] === "gws") args = args.slice(1);
-  } else if (action === "call") {
-    args = buildWorkspacePath(params);
-    if (args.length < 2) throw new Error("workspace call requires path or service/resource/method, e.g. ['drive','files','list']");
-  } else if (action === "calendar_events") {
+  if (action === "calendar_events") {
     args = ["calendar", "events", "list"];
+  } else if (action === "call") {
+    args = Array.isArray(p.path) ? p.path.map(String).filter(Boolean) : [];
+    if (args.length < 2) throw new Error("call requires path, e.g. ['drive','files','list']");
   } else {
     throw new Error(`Unsupported workspace action: ${action}`);
   }
 
-  if (Array.isArray(params.positional)) args.push(...params.positional.map(String));
-
-  const hasStructuredParams = params.params && typeof params.params === "object" && !Array.isArray(params.params);
-  let mergedParams = { ...(params.fields ? { fields: params.fields } : {}), ...(hasStructuredParams ? params.params : {}) };
-  mergedParams = withCalendarEventsDefaults(args, params, mergedParams);
-
-  if (params.params && !hasStructuredParams) appendJsonFlag(args, "--params", params.params);
-  else appendJsonFlag(args, "--params", Object.keys(mergedParams).length ? mergedParams : undefined);
-
-  appendJsonFlag(args, "--json", params.json ?? params.body);
-  appendWorkspaceCommonFlags(args, params, cwd);
-  return { action, args };
-}
-
-function gwsExecutable(): string {
-  const candidates = [process.env.GOOGLE_WORKSPACE_CLI_BIN, process.env.GWS_BIN, "/opt/homebrew/bin/gws", "/usr/local/bin/gws"];
-  for (const candidate of candidates) {
-    if (candidate && existsSync(candidate)) return candidate;
+  let params: Record<string, any> = { ...(p.fields ? { fields: p.fields } : {}), ...(p.params ?? {}) };
+  if (args.slice(0, 3).join(" ") === "calendar events list") params = calendarParams(p, params);
+  if (Object.keys(params).length) args.push("--params", JSON.stringify(params));
+  if (p.body !== undefined && p.body !== null && p.body !== "") args.push("--json", typeof p.body === "string" ? p.body : JSON.stringify(p.body));
+  if (p.format) args.push("--format", String(p.format));
+  if (p.pageAll) args.push("--page-all");
+  if (p.pageLimit !== undefined) args.push("--page-limit", String(p.pageLimit));
+  if (p.dryRun) args.push("--dry-run");
+  if (p.upload) args.push("--upload", resolvePath(cwd, String(p.upload)));
+  if (p.uploadContentType) args.push("--upload-content-type", String(p.uploadContentType));
+  if (p.output) {
+    const output = resolvePath(cwd, String(p.output));
+    mkdirSync(dirname(output), { recursive: true });
+    args.push("--output", output);
   }
-  return "gws";
+  return args;
 }
 
-function formatMaybeJson(text: string, pretty: boolean): string {
-  const trimmed = text.trim();
-  if (!pretty || !trimmed) return trimmed;
-  try {
-    return JSON.stringify(JSON.parse(trimmed), null, 2);
-  } catch {
-    return trimmed;
-  }
+function timeoutMs(p: any): number {
+  const seconds = Number(p.timeout);
+  return (Number.isFinite(seconds) && seconds > 0 ? seconds : 300) * 1000;
 }
+
+// --- Drive folder download ---------------------------------------------------
 
 const DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 const DRIVE_GOOGLE_APPS_PREFIX = "application/vnd.google-apps.";
@@ -373,461 +215,286 @@ const DRIVE_EXPORTS: Record<string, [string, string]> = {
   "application/vnd.google-apps.script": ["application/vnd.google-apps.script+json", ".json"],
 };
 
-type DriveDownloadItem = {
-  id: string;
-  name: string;
-  mimeType: string;
-  modifiedTime?: string;
-  size?: string;
-  webViewLink?: string;
-  rel?: string;
-  localPath?: string;
-};
+type DriveItem = { id: string; name: string; mimeType: string; modifiedTime?: string; size?: string; webViewLink?: string; rel?: string; localPath?: string };
+type Gws = { cwd: string; run: (args: string[]) => Promise<string>; json: (args: string[]) => Promise<any> };
 
 function safeDriveName(name: string): string {
   const cleaned = String(name || "unnamed").replace(/\//g, "_").replace(/\0/g, "");
-  if (!cleaned || cleaned === "." || cleaned === "..") return `_${cleaned || "unnamed"}`;
-  return cleaned;
-}
-
-function escapeDriveQueryString(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  return !cleaned || cleaned === "." || cleaned === ".." ? `_${cleaned || "unnamed"}` : cleaned;
 }
 
 function isPathWithin(parent: string, child: string): boolean {
   const rel = relative(resolve(parent), resolve(child));
-  return rel === "" || (!!rel && !rel.startsWith("..") && !rel.startsWith("/") && !rel.startsWith("\\"));
+  return rel === "" || !(rel === ".." || rel.startsWith("../") || isAbsolute(rel));
 }
 
-function outputArgForCwd(cwd: string, pathValue: string): string {
-  const rel = relative(resolve(cwd), resolve(pathValue));
-  return rel || ".";
+function relativeTo(cwd: string, pathValue: string): string {
+  return relative(resolve(cwd), resolve(pathValue)) || ".";
 }
 
 function uniqueRelPath(baseRel: string, id: string, used: Set<string>): string {
-  if (!used.has(baseRel)) {
-    used.add(baseRel);
-    return baseRel;
-  }
-  let candidate = `${baseRel} (${id})`;
-  let n = 2;
-  while (used.has(candidate)) {
-    candidate = `${baseRel} (${id}-${n})`;
-    n += 1;
-  }
+  let candidate = baseRel;
+  for (let n = 1; used.has(candidate); n += 1) candidate = n === 1 ? `${baseRel} (${id})` : `${baseRel} (${id}-${n})`;
   used.add(candidate);
   return candidate;
 }
 
 function uniqueLocalPath(pathValue: string): string {
-  if (!existsSync(pathValue)) return pathValue;
-  const dir = dirname(pathValue);
-  const base = pathValue.slice(dir.length + 1);
-  let candidate = join(dir, `${base}.duplicate`);
-  let n = 2;
-  while (existsSync(candidate)) {
-    candidate = join(dir, `${base}.duplicate-${n}`);
-    n += 1;
-  }
+  let candidate = pathValue;
+  for (let n = 1; existsSync(candidate); n += 1) candidate = n === 1 ? `${pathValue}.duplicate` : `${pathValue}.duplicate-${n}`;
   return candidate;
 }
 
-function setFileModifiedTime(pathValue: string, modifiedTime: string | undefined): void {
-  if (!modifiedTime) return;
-  const time = new Date(modifiedTime);
-  if (Number.isNaN(time.getTime())) return;
-  try {
-    utimesSync(pathValue, time, time);
-  } catch {
-    // Best-effort metadata preservation only.
-  }
-}
-
-function parseJsonOutput(text: string, label: string): any {
-  const trimmed = text.trim();
-  try {
-    return JSON.parse(trimmed || "{}");
-  } catch (error: any) {
-    throw new Error(`Could not parse ${label} as JSON: ${String(error?.message ?? error)}\n${truncate(trimmed, 2000)}`);
-  }
-}
-
-async function execGwsForDrive(pi: ExtensionAPI, cwd: string, args: string[], envStatus: ReturnType<typeof loadGoogleEnv>, timeoutSeconds: number, signal?: AbortSignal) {
-  const result = await pi.exec(gwsExecutable(), args, { signal, cwd, timeout: Math.max(1, timeoutSeconds) * 1000 });
-  const stdout = redactText(result.stdout ?? "", [envStatus.apiKey]);
-  const stderr = redactText(result.stderr ?? "", [envStatus.apiKey]);
-  if (result.code !== 0) {
-    const commandText = shellJoin(["gws", ...args.map((arg) => redactText(arg, [envStatus.apiKey]))]);
-    throw new Error(`gws failed (exit ${result.code}): ${commandText}\n${truncate(stderr || stdout || "No output", 4000)}`);
-  }
-  return { stdout, stderr };
-}
-
-async function gwsJsonForDrive(pi: ExtensionAPI, cwd: string, args: string[], envStatus: ReturnType<typeof loadGoogleEnv>, timeoutSeconds: number, signal?: AbortSignal): Promise<any> {
-  const { stdout } = await execGwsForDrive(pi, cwd, args, envStatus, timeoutSeconds, signal);
-  return parseJsonOutput(stdout, shellJoin(["gws", ...args]));
-}
-
-async function getDriveFolderMetadata(pi: ExtensionAPI, cwd: string, folderId: string, envStatus: ReturnType<typeof loadGoogleEnv>, timeoutSeconds: number, signal?: AbortSignal): Promise<DriveDownloadItem> {
-  const params = {
-    fileId: folderId,
-    fields: "id,name,mimeType,modifiedTime,webViewLink",
-    supportsAllDrives: true,
+function createGws(exec: ScopedExec, cwd: string, timeout: number, signal?: AbortSignal): Gws {
+  const env = gwsEnvironment(cwd);
+  const run = async (args: string[]) => {
+    const result = await exec(gwsExecutable(), args, { cwd, env, signal, timeout });
+    if (result.code !== 0) throw new Error(`gws failed (exit ${result.code}): ${commandText(args)}\n${truncate(redactText(result.stderr || result.stdout || "No output"), 4000)}`);
+    return result.stdout;
   };
-  const metadata = await gwsJsonForDrive(pi, cwd, ["drive", "files", "get", "--params", JSON.stringify(params)], envStatus, timeoutSeconds, signal);
-  if (metadata.mimeType !== DRIVE_FOLDER_MIME) throw new Error(`Drive file ${folderId} is not a folder (mimeType=${metadata.mimeType ?? "unknown"})`);
-  return metadata;
+  const json = async (args: string[]) => {
+    const text = (await run(args)).trim();
+    try { return JSON.parse(text || "{}"); }
+    catch (error: any) { throw new Error(`Could not parse ${commandText(args)} as JSON: ${String(error?.message ?? error)}\n${truncate(redactText(text), 2000)}`); }
+  };
+  return { cwd, run, json };
 }
 
-async function findDriveFolderByExactName(pi: ExtensionAPI, cwd: string, folderName: string, envStatus: ReturnType<typeof loadGoogleEnv>, timeoutSeconds: number, signal?: AbortSignal): Promise<DriveDownloadItem> {
-  const params = {
-    q: `name = '${escapeDriveQueryString(folderName)}' and mimeType = '${DRIVE_FOLDER_MIME}' and trashed = false`,
-    spaces: "drive",
-    fields: "files(id,name,mimeType,modifiedTime,webViewLink,owners(displayName,emailAddress)),nextPageToken",
-    pageSize: 10,
-    supportsAllDrives: true,
-    includeItemsFromAllDrives: true,
-  };
-  const data = await gwsJsonForDrive(pi, cwd, ["drive", "files", "list", "--params", JSON.stringify(params)], envStatus, timeoutSeconds, signal);
-  const files = Array.isArray(data.files) ? data.files : [];
+async function resolveDriveFolder(gws: Gws, folderId: string, folderName: string): Promise<DriveItem> {
+  if (folderId) {
+    const metadata = await gws.json(["drive", "files", "get", "--params", JSON.stringify({ fileId: folderId, fields: "id,name,mimeType,modifiedTime,webViewLink", supportsAllDrives: true })]);
+    if (metadata.mimeType !== DRIVE_FOLDER_MIME) throw new Error(`Drive file ${folderId} is not a folder (mimeType=${metadata.mimeType ?? "unknown"})`);
+    return metadata;
+  }
+  const escaped = folderName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const data = await gws.json(["drive", "files", "list", "--params", JSON.stringify({
+    q: `name = '${escaped}' and mimeType = '${DRIVE_FOLDER_MIME}' and trashed = false`,
+    spaces: "drive", fields: "files(id,name,mimeType,modifiedTime,webViewLink),nextPageToken", pageSize: 10,
+    supportsAllDrives: true, includeItemsFromAllDrives: true,
+  })]);
+  const files: DriveItem[] = Array.isArray(data.files) ? data.files : [];
   if (!files.length) throw new Error(`No non-trashed Drive folder found with exact name ${JSON.stringify(folderName)}`);
-  if (files.length > 1) {
-    const matches = files.map((file: any) => `${file.name} (${file.id})`).join(", ");
-    throw new Error(`Multiple Drive folders found with exact name ${JSON.stringify(folderName)}; rerun with folderId. Matches: ${matches}`);
-  }
+  if (files.length > 1) throw new Error(`Multiple Drive folders are named ${JSON.stringify(folderName)}; rerun with folderId. Matches: ${files.map((file) => `${file.name} (${file.id})`).join(", ")}`);
   return files[0];
 }
 
-async function listDriveChildren(pi: ExtensionAPI, cwd: string, folderId: string, envStatus: ReturnType<typeof loadGoogleEnv>, timeoutSeconds: number, signal?: AbortSignal): Promise<DriveDownloadItem[]> {
-  const files: DriveDownloadItem[] = [];
+async function collectDriveFolder(gws: Gws, folderId: string, parentRel: string, rows: DriveItem[], used: Set<string>): Promise<void> {
+  const children: DriveItem[] = [];
   let pageToken: string | undefined;
   do {
-    const params: Record<string, any> = {
-      q: `'${folderId}' in parents and trashed = false`,
-      spaces: "drive",
-      fields: "files(id,name,mimeType,modifiedTime,size,webViewLink),nextPageToken",
-      pageSize: 1000,
-      supportsAllDrives: true,
-      includeItemsFromAllDrives: true,
-    };
-    if (pageToken) params.pageToken = pageToken;
-    const data = await gwsJsonForDrive(pi, cwd, ["drive", "files", "list", "--params", JSON.stringify(params)], envStatus, timeoutSeconds, signal);
-    if (Array.isArray(data.files)) files.push(...data.files);
+    const data = await gws.json(["drive", "files", "list", "--params", JSON.stringify({
+      q: `'${folderId}' in parents and trashed = false`, spaces: "drive",
+      fields: "files(id,name,mimeType,modifiedTime,size,webViewLink),nextPageToken", pageSize: 1000,
+      supportsAllDrives: true, includeItemsFromAllDrives: true, ...(pageToken ? { pageToken } : {}),
+    })]);
+    if (Array.isArray(data.files)) children.push(...data.files);
     pageToken = data.nextPageToken;
   } while (pageToken);
-  return files;
-}
-
-async function collectDriveFolder(pi: ExtensionAPI, cwd: string, folderId: string, parentRel: string, rows: DriveDownloadItem[], usedPaths: Set<string>, envStatus: ReturnType<typeof loadGoogleEnv>, timeoutSeconds: number, signal?: AbortSignal): Promise<void> {
-  const children = await listDriveChildren(pi, cwd, folderId, envStatus, timeoutSeconds, signal);
   children.sort((a, b) => Number(a.mimeType !== DRIVE_FOLDER_MIME) - Number(b.mimeType !== DRIVE_FOLDER_MIME) || safeDriveName(a.name).localeCompare(safeDriveName(b.name)));
   for (const child of children) {
     const baseRel = parentRel ? `${parentRel}/${safeDriveName(child.name)}` : safeDriveName(child.name);
-    child.rel = uniqueRelPath(baseRel, child.id, usedPaths);
+    child.rel = uniqueRelPath(baseRel, child.id, used);
     rows.push(child);
-    if (child.mimeType === DRIVE_FOLDER_MIME) {
-      await collectDriveFolder(pi, cwd, child.id, child.rel, rows, usedPaths, envStatus, timeoutSeconds, signal);
-    }
+    if (child.mimeType === DRIVE_FOLDER_MIME) await collectDriveFolder(gws, child.id, child.rel, rows, used);
   }
 }
 
-async function downloadDriveItem(pi: ExtensionAPI, cwd: string, destination: string, item: DriveDownloadItem, envStatus: ReturnType<typeof loadGoogleEnv>, timeoutSeconds: number, signal?: AbortSignal): Promise<string> {
-  if (!item.rel) throw new Error(`Internal error: Drive item ${item.id} has no relative path`);
-  const rawOutputPath = resolve(destination, item.rel);
-  mkdirSync(dirname(rawOutputPath), { recursive: true });
-
-  let outputPath = rawOutputPath;
-  if (item.mimeType?.startsWith(DRIVE_GOOGLE_APPS_PREFIX) && item.mimeType !== DRIVE_FOLDER_MIME) {
-    const [exportMime, ext] = DRIVE_EXPORTS[item.mimeType] ?? ["application/pdf", ".pdf"];
-    if (!outputPath.toLowerCase().endsWith(ext.toLowerCase())) outputPath = `${outputPath}${ext}`;
+/** Download one file below `root`; returns the path it was written to. */
+async function downloadDriveItem(gws: Gws, root: string, item: DriveItem): Promise<string> {
+  let outputPath = resolve(root, item.rel!);
+  mkdirSync(dirname(outputPath), { recursive: true });
+  if (item.mimeType?.startsWith(DRIVE_GOOGLE_APPS_PREFIX)) {
+    const [exportMime, extension] = DRIVE_EXPORTS[item.mimeType] ?? ["application/pdf", ".pdf"];
+    if (!outputPath.toLowerCase().endsWith(extension)) outputPath = `${outputPath}${extension}`;
     outputPath = uniqueLocalPath(outputPath);
-    const params = { fileId: item.id, mimeType: exportMime };
-    if (exportMime.includes("json")) {
-      const { stdout } = await execGwsForDrive(pi, cwd, ["drive", "files", "export", "--params", JSON.stringify(params)], envStatus, timeoutSeconds, signal);
-      writeFileSync(outputPath, stdout, "utf8");
-    } else {
-      await execGwsForDrive(pi, cwd, ["drive", "files", "export", "--params", JSON.stringify(params), "--output", outputArgForCwd(cwd, outputPath)], envStatus, timeoutSeconds, signal);
-    }
-  } else if (item.mimeType === "application/json") {
-    // gws treats JSON media responses as normal API JSON and prints them to stdout even when --output is supplied.
-    // Capture stdout and write the file ourselves so Drive JSON files are not silently skipped.
-    outputPath = uniqueLocalPath(outputPath);
-    const params = { fileId: item.id, alt: "media", supportsAllDrives: true };
-    const { stdout } = await execGwsForDrive(pi, cwd, ["drive", "files", "get", "--params", JSON.stringify(params)], envStatus, timeoutSeconds, signal);
-    writeFileSync(outputPath, stdout, "utf8");
+    const params = JSON.stringify({ fileId: item.id, mimeType: exportMime });
+    if (exportMime.includes("json")) writeFileSync(outputPath, await gws.run(["drive", "files", "export", "--params", params]), "utf8");
+    else await gws.run(["drive", "files", "export", "--params", params, "--output", relativeTo(gws.cwd, outputPath)]);
   } else {
     outputPath = uniqueLocalPath(outputPath);
-    const params = { fileId: item.id, alt: "media", supportsAllDrives: true };
-    await execGwsForDrive(pi, cwd, ["drive", "files", "get", "--params", JSON.stringify(params), "--output", outputArgForCwd(cwd, outputPath)], envStatus, timeoutSeconds, signal);
+    const params = JSON.stringify({ fileId: item.id, alt: "media", supportsAllDrives: true });
+    // gws prints JSON media to stdout even with --output; write those ourselves.
+    if (item.mimeType === "application/json") writeFileSync(outputPath, await gws.run(["drive", "files", "get", "--params", params]), "utf8");
+    else await gws.run(["drive", "files", "get", "--params", params, "--output", relativeTo(gws.cwd, outputPath)]);
   }
-
-  setFileModifiedTime(outputPath, item.modifiedTime);
-  item.localPath = outputArgForCwd(cwd, outputPath);
+  if (item.modifiedTime) {
+    const time = new Date(item.modifiedTime);
+    if (!Number.isNaN(time.getTime())) try { utimesSync(outputPath, time, time); } catch { /* best-effort metadata */ }
+  }
   return outputPath;
 }
 
-async function runDriveDownloadFolder(pi: ExtensionAPI, cwd: string, params: any, signal?: AbortSignal, onUpdate?: (update: any) => void) {
-  const envStatus = loadGoogleEnv(cwd);
-  const requestedTimeout = Number(params.timeout ?? 300);
-  const timeoutSeconds = Number.isFinite(requestedTimeout) && requestedTimeout > 0 ? requestedTimeout : 300;
-  const folderId = String(params.folderId ?? params.fileId ?? params.id ?? "").trim();
-  const folderName = String(params.folderName ?? params.name ?? "").trim();
+/** overwrite may only replace a directory that is not under version control. */
+async function assertReplaceable(exec: ScopedExec, cwd: string, destination: string): Promise<void> {
+  if (existsSync(join(destination, ".git"))) throw new Error(`Refusing to replace a git repository: ${destination}`);
+  const tracked = await exec("git", ["ls-files", "-z", "--", destination], { cwd, timeout: 20_000 }).catch(() => undefined);
+  if (tracked?.code === 0 && tracked.stdout.length > 0) {
+    throw new Error(`Refusing to replace ${relativeTo(cwd, destination)}: it contains version-controlled files. Choose a destination that only holds a previous download.`);
+  }
+}
 
+/** Never delete the previous copy: move it to the Trash, or aside if that fails. */
+async function retirePrevious(exec: ScopedExec, cwd: string, destination: string): Promise<string> {
+  const trashed = await exec("trash", [destination], { cwd, timeout: 60_000 }).catch(() => undefined);
+  if (trashed?.code === 0 && !existsSync(destination)) return "the previous copy was moved to the Trash";
+  const aside = `${destination}.replaced-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  renameSync(destination, aside);
+  return `the previous copy was kept at ${relativeTo(cwd, aside)}`;
+}
+
+async function runDriveDownloadFolder(exec: ScopedExec, cwd: string, p: any, signal?: AbortSignal, onUpdate?: (update: any) => void) {
+  const report = (text: string) => onUpdate?.({ content: [{ type: "text", text }] });
+  const details: Record<string, any> = { ok: false, action: "drive_download_folder" };
   try {
-    if (!folderId && !folderName) throw new Error("drive_download_folder requires folderId (preferred) or exact folderName/name");
-    const folder = folderId
-      ? await getDriveFolderMetadata(pi, cwd, folderId, envStatus, timeoutSeconds, signal)
-      : await findDriveFolderByExactName(pi, cwd, folderName, envStatus, timeoutSeconds, signal);
+    const folderId = String(p.folderId ?? "").trim();
+    const folderName = String(p.folderName ?? "").trim();
+    if (!folderId && !folderName) throw new Error("drive_download_folder requires folderId (preferred) or an exact folderName");
+    const gws = createGws(exec, cwd, timeoutMs(p), signal);
+    const folder = await resolveDriveFolder(gws, folderId, folderName);
 
-    const destinationInput = String(params.destination ?? params.dest ?? params.output ?? folder.name).trim();
-    if (!destinationInput) throw new Error("drive_download_folder destination resolved to an empty path");
-    const destination = resolvePath(cwd, destinationInput);
-    if (!isPathWithin(cwd, destination)) {
-      throw new Error(`Destination must be inside the current working directory because gws --output rejects outside paths. cwd=${cwd}; destination=${destination}`);
-    }
-    if (resolve(destination) === resolve(cwd)) {
-      throw new Error("Destination must be a child directory of the current working directory; refusing to use or overwrite the project root.");
-    }
+    const destination = resolvePath(cwd, String(p.destination ?? folder.name).trim());
+    if (!isPathWithin(cwd, destination)) throw new Error(`Destination must be inside the current working directory. cwd=${cwd}; destination=${destination}`);
+    if (resolve(destination) === resolve(cwd)) throw new Error("Destination must be a child directory of the current working directory.");
+    const replacing = existsSync(destination) && readdirSync(destination).length > 0;
+    if (replacing && !p.overwrite) throw new Error(`Destination exists and is not empty: ${destination}. Pass overwrite:true to replace it.`);
+    if (replacing) await assertReplaceable(exec, cwd, destination);
 
-    const dryRun = Boolean(params.dryRun);
-    if (existsSync(destination)) {
-      if (params.overwrite) {
-        if (!dryRun) rmSync(destination, { recursive: true, force: true });
-      } else if (readdirSync(destination).length) {
-        throw new Error(`Destination exists and is not empty: ${destination}. Pass overwrite:true to replace it.`);
-      }
-    }
-    if (!dryRun) mkdirSync(destination, { recursive: true });
-
-    onUpdate?.({ content: [{ type: "text", text: `Listing Drive folder ${folder.name} (${folder.id}) recursively${dryRun ? " for dry run" : ""}...` }] });
-    const rows: DriveDownloadItem[] = [];
-    await collectDriveFolder(pi, cwd, folder.id, "", rows, new Set<string>(), envStatus, timeoutSeconds, signal);
+    const dryRun = Boolean(p.dryRun);
+    report(`Listing Drive folder ${folder.name} (${folder.id}) recursively${dryRun ? " for dry run" : ""}...`);
+    const rows: DriveItem[] = [];
+    await collectDriveFolder(gws, folder.id, "", rows, new Set<string>());
     const folders = rows.filter((row) => row.mimeType === DRIVE_FOLDER_MIME);
     const files = rows.filter((row) => row.mimeType !== DRIVE_FOLDER_MIME);
-
+    const where = relativeTo(cwd, destination);
+    Object.assign(details, { dryRun, folder, destination: where, fileCount: files.length, folderCount: folders.length, manifest: Boolean(p.manifest), replacing });
     if (dryRun) {
-      const relativeDestination = outputArgForCwd(cwd, destination);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: `Google Workspace drive_download_folder dry run succeeded.\nWould download ${files.length} files and create ${folders.length} folders from ${folder.name} (${folder.id}) to ${relativeDestination}. No local files were written.`,
-          },
-        ],
-        details: {
-          ok: true,
-          product: "workspace",
-          action: "drive_download_folder",
-          dryRun: true,
-          folder,
-          destination: relativeDestination,
-          fileCount: files.length,
-          folderCount: folders.length,
-          manifest: Boolean(params.manifest),
-        },
-      };
+      details.ok = true;
+      const note = replacing ? " The existing directory would be moved to the Trash once the download succeeds." : "";
+      return { content: [{ type: "text" as const, text: `Dry run: would download ${files.length} files and create ${folders.length} folders from ${folder.name} (${folder.id}) to ${where}. Nothing was written.${note}` }], details };
     }
 
-    for (const folderItem of folders) mkdirSync(resolve(destination, folderItem.rel ?? safeDriveName(folderItem.name)), { recursive: true });
-
-    onUpdate?.({ content: [{ type: "text", text: `Downloading ${files.length} files from ${folder.name} to ${outputArgForCwd(cwd, destination)}...` }] });
-    for (let index = 0; index < files.length; index += 1) {
-      await downloadDriveItem(pi, cwd, destination, files[index], envStatus, timeoutSeconds, signal);
-      if ((index + 1) % 10 === 0 || index + 1 === files.length) {
-        onUpdate?.({ content: [{ type: "text", text: `Downloaded ${index + 1}/${files.length} files from ${folder.name}` }] });
+    // Replacement downloads into a sibling first. The existing directory is only
+    // retired after every file has arrived, so a failure leaves it untouched.
+    const root = replacing ? `${destination}.partial-${randomUUID().slice(0, 8)}` : destination;
+    try {
+      mkdirSync(root, { recursive: true });
+      for (const item of folders) mkdirSync(resolve(root, item.rel!), { recursive: true });
+      report(`Downloading ${files.length} files from ${folder.name} to ${where}...`);
+      for (const [index, item] of files.entries()) {
+        const written = await downloadDriveItem(gws, root, item);
+        item.localPath = relativeTo(cwd, resolve(destination, relative(root, written)));
+        if ((index + 1) % 10 === 0 || index + 1 === files.length) report(`Downloaded ${index + 1}/${files.length} files from ${folder.name}`);
       }
+      if (p.manifest) {
+        writeFileSync(resolve(root, ".drive-download-manifest.json"), JSON.stringify({ sourceFolder: folder, downloadedAt: new Date().toISOString(), folderCount: folders.length, fileCount: files.length, items: rows }, null, 2), "utf8");
+      }
+    } catch (error) {
+      if (replacing) rmSync(root, { recursive: true, force: true });
+      throw error;
     }
-
-    if (params.manifest) {
-      const manifestPath = resolve(destination, ".drive-download-manifest.json");
-      writeFileSync(manifestPath, JSON.stringify({ sourceFolder: folder, downloadedAt: new Date().toISOString(), folderCount: folders.length, fileCount: files.length, items: rows }, null, 2), "utf8");
+    let replaced = "";
+    if (replacing) {
+      replaced = ` It replaced an existing directory; ${await retirePrevious(exec, cwd, destination)}.`;
+      renameSync(root, destination);
     }
-
-    const relativeDestination = outputArgForCwd(cwd, destination);
-    return {
-      content: [
-        {
-          type: "text" as const,
-          text: `Google Workspace drive_download_folder succeeded.\nDownloaded ${files.length} files and ${folders.length} folders from ${folder.name} (${folder.id}) to ${relativeDestination}.`,
-        },
-      ],
-      details: {
-        ok: true,
-        product: "workspace",
-        action: "drive_download_folder",
-        dryRun: false,
-        folder,
-        destination: relativeDestination,
-        fileCount: files.length,
-        folderCount: folders.length,
-        manifest: Boolean(params.manifest),
-      },
-    };
+    details.ok = true;
+    return { content: [{ type: "text" as const, text: `Downloaded ${files.length} files and ${folders.length} folders from ${folder.name} (${folder.id}) to ${where}.${replaced}` }], details };
   } catch (error: any) {
-    return {
-      content: [
-        {
-          type: "text" as const,
-          text: `Google Workspace drive_download_folder failed.\n\n${redactText(String(error?.message ?? error), [envStatus.apiKey])}`,
-        },
-      ],
-      details: { ok: false, product: "workspace", action: "drive_download_folder", error: redactText(String(error?.message ?? error), [envStatus.apiKey]) },
-    };
+    details.error = redactText(String(error?.message ?? error));
+    return { content: [{ type: "text" as const, text: `Google Workspace drive_download_folder failed.\n\n${details.error}` }], details, isError: true };
   }
 }
 
-async function runWorkspace(pi: ExtensionAPI, cwd: string, params: any, signal?: AbortSignal, onUpdate?: (update: any) => void) {
-  const envStatus = loadGoogleEnv(cwd);
-  const { action, args } = buildWorkspaceArgs(params, cwd);
-  const executable = gwsExecutable();
-  const commandText = shellJoin(["gws", ...args.map((arg) => redactText(arg, [envStatus.apiKey]))]);
-  onUpdate?.({ content: [{ type: "text", text: `Running Google Workspace: ${commandText}` }] });
-
+async function runWorkspace(exec: ScopedExec, cwd: string, p: any, signal?: AbortSignal, onUpdate?: (update: any) => void) {
+  const action = String(p.action);
+  let args: string[] = [];
   try {
-    const timeout = Math.max(1, Number(params.timeout ?? 300)) * 1000;
-    const result = await pi.exec(executable, args, { signal, cwd, timeout });
-    const stdout = redactText(result.stdout.trim(), [envStatus.apiKey]);
-    const stderr = redactText(result.stderr.trim(), [envStatus.apiKey]);
-    const rawOutput = stdout || stderr || (result.code === 0 ? "OK" : "No output");
-    const formattedOutput = formatMaybeJson(rawOutput, Boolean(params.pretty));
+    args = buildWorkspaceArgs(p, cwd);
+    onUpdate?.({ content: [{ type: "text", text: `Running Google Workspace: ${commandText(args)}` }] });
+    const result = await exec(gwsExecutable(), args, { cwd, env: gwsEnvironment(cwd), signal, timeout: timeoutMs(p) });
+    const stdout = redactText(result.stdout.trim());
+    const stderr = redactText(result.stderr.trim());
+    let output = stdout || stderr || (result.code === 0 ? "OK" : "No output");
+    if (p.pretty) try { output = JSON.stringify(JSON.parse(output), null, 2); } catch { /* not JSON */ }
     const ok = result.code === 0;
-    const text = ok
-      ? `Google Workspace ${action} succeeded.\nCommand: ${commandText}\n\n${truncate(formattedOutput, 20_000)}`
-      : `Google Workspace ${action} failed (exit ${result.code}).\nCommand: ${commandText}\n\n${truncate(formattedOutput, 20_000)}`;
-
     return {
-      content: [{ type: "text" as const, text }],
-      details: {
-        ok,
-        product: "workspace",
-        action,
-        command: [executable, ...args].map((arg) => redactText(arg, [envStatus.apiKey])),
-        code: result.code,
-        stdout,
-        stderr,
-        apiKeyLoaded: Boolean(envStatus.apiKey),
-        apiKeySource: envStatus.apiKeySource,
-        envPath: envStatus.envPath,
-      },
+      content: [{ type: "text" as const, text: `Google Workspace ${action} ${ok ? "succeeded" : `failed (exit ${result.code})`}.\nCommand: ${commandText(args)}\n\n${truncate(output, 20_000)}` }],
+      details: { ok, action, command: ["gws", ...args.map(redactText)], code: result.code, stdout, stderr },
+      isError: !ok,
     };
   } catch (error: any) {
+    const message = redactText(String(error?.message ?? error));
     return {
-      content: [
-        {
-          type: "text" as const,
-          text: `Google Workspace ${action} failed before execution.\nCommand: ${commandText}\n\n${redactText(String(error?.message ?? error), [envStatus.apiKey])}`,
-        },
-      ],
-      details: {
-        ok: false,
-        product: "workspace",
-        action,
-        command: [executable, ...args].map((arg) => redactText(arg, [envStatus.apiKey])),
-        error: redactText(String(error?.message ?? error), [envStatus.apiKey]),
-        apiKeyLoaded: Boolean(envStatus.apiKey),
-        apiKeySource: envStatus.apiKeySource,
-        envPath: envStatus.envPath,
-      },
+      content: [{ type: "text" as const, text: `Google Workspace ${action} failed before execution.${args.length ? `\nCommand: ${commandText(args)}` : ""}\n\n${message}` }],
+      details: { ok: false, action, error: message },
+      isError: true,
     };
   }
 }
 
-async function executeGoogleWorkspace(pi: ExtensionAPI, cwd: string, params: any, signal?: AbortSignal, onUpdate?: (update: any) => void) {
-  const action = String(params.action ?? "").trim().toLowerCase();
-  if (action === "drive_download_folder") return runDriveDownloadFolder(pi, cwd, { ...params, product: "workspace" }, signal, onUpdate);
-  return runWorkspace(pi, cwd, { ...params, product: "workspace" }, signal, onUpdate);
+function execute(exec: ScopedExec, cwd: string, params: any, signal?: AbortSignal, onUpdate?: (update: any) => void) {
+  return params.action === "drive_download_folder"
+    ? runDriveDownloadFolder(exec, cwd, params, signal, onUpdate)
+    : runWorkspace(exec, cwd, params, signal, onUpdate);
 }
 
-const GOOGLE_TOOL_DESCRIPTION =
-  "Google Workspace via the gws CLI for Drive/Gmail/Docs/Sheets/Calendar.";
-const GOOGLE_TOOL_PARAMETERS = Type.Object({
-  product: Type.Optional(Type.Literal("workspace", { description: "Workspace product selector." })),
-  action: Type.Optional(StringEnum(ACTIONS, { description: "status/services/help/schema/call/calendar_events/drive_download_folder/raw/auth/api." })),
-  path: Type.Optional(Type.Array(Type.String(), { description: "gws path, e.g. ['drive','files','list']." })),
-  service: Type.Optional(Type.String({ description: "Workspace service." })),
-  resource: Type.Optional(Type.String({ description: "API resource." })),
-  resources: Type.Optional(Type.Array(Type.String(), { description: "Workspace resource path." })),
-  subresource: Type.Optional(Type.String({ description: "Workspace subresource." })),
-  subresources: Type.Optional(Type.Array(Type.String(), { description: "Workspace subresources." })),
-  method: Type.Optional(Type.String({ description: "Workspace API method." })),
-  target: Type.Optional(Type.String({ description: "Schema target, e.g. drive.files.list." })),
-  params: Type.Optional(Type.Record(Type.String(), Type.Any(), { description: "Query/path params; no API keys." })),
-  calendarId: Type.Optional(Type.String({ description: "Calendar ID; default primary." })),
-  when: Type.Optional(Type.String({ description: "Calendar shortcut window." })),
-  timeMin: Type.Optional(Type.String({ description: "Start time/date." })),
-  timeMax: Type.Optional(Type.String({ description: "End time/date." })),
-  start: Type.Optional(Type.String({ description: "Alias for timeMin." })),
-  end: Type.Optional(Type.String({ description: "Alias for timeMax." })),
-  timeZone: Type.Optional(Type.String({ description: "Response timezone." })),
-  q: Type.Optional(Type.String({ description: "Search/free-text query." })),
-  singleEvents: Type.Optional(Type.Boolean({ description: "Expand recurring events." })),
-  orderBy: Type.Optional(Type.String({ description: "Order by field." })),
-  body: Type.Optional(Type.Any({ description: "Workspace request body." })),
-  json: Type.Optional(Type.Any({ description: "Alias for body." })),
-  maxResults: Type.Optional(Type.Number({ description: "Calendar max results or Workspace parameter shortcut." })),
-  pageAll: Type.Optional(Type.Boolean({ description: "Auto-paginate." })),
-  pageLimit: Type.Optional(Type.Number({ description: "Workspace page limit." })),
-  pageDelay: Type.Optional(Type.Number({ description: "Page delay ms." })),
-  format: Type.Optional(StringEnum(["json", "table", "yaml", "csv"] as const, { description: "Workspace format." })),
-  fields: Type.Optional(Type.String({ description: "Partial fields." })),
-  upload: Type.Optional(Type.String({ description: "Upload path." })),
-  uploadContentType: Type.Optional(Type.String({ description: "Upload MIME." })),
-  output: Type.Optional(Type.String({ description: "Output path." })),
-  folderId: Type.Optional(Type.String({ description: "Drive folder ID for action:'drive_download_folder'." })),
-  fileId: Type.Optional(Type.String({ description: "Drive file/folder ID alias; folder ID for action:'drive_download_folder'." })),
-  id: Type.Optional(Type.String({ description: "Drive item ID alias; folder ID for action:'drive_download_folder'." })),
-  folderName: Type.Optional(Type.String({ description: "Exact Drive folder name for action:'drive_download_folder' when folderId is unavailable." })),
-  name: Type.Optional(Type.String({ description: "Exact Drive folder name alias for action:'drive_download_folder'." })),
-  destination: Type.Optional(Type.String({ description: "Local destination path under the current working directory for action:'drive_download_folder'." })),
-  dest: Type.Optional(Type.String({ description: "Alias for destination." })),
-  overwrite: Type.Optional(Type.Boolean({ description: "For action:'drive_download_folder', replace an existing non-empty local destination." })),
-  manifest: Type.Optional(Type.Boolean({ description: "For action:'drive_download_folder', write .drive-download-manifest.json in the destination." })),
-  args: Type.Optional(Type.Array(Type.String(), { description: "Raw gws args." })),
-  command: Type.Optional(Type.String({ description: "Raw gws command." })),
-  authAction: Type.Optional(Type.String({ description: "Auth subcommand." })),
-  scopes: Type.Optional(Type.Union([Type.String(), Type.Array(Type.String())], { description: "Auth scopes." })),
-  resolveRefs: Type.Optional(Type.Boolean({ description: "Resolve schema refs." })),
-  apiVersion: Type.Optional(Type.String({ description: "API version." })),
-  sanitize: Type.Optional(Type.String({ description: "gws sanitize option." })),
-  dryRun: Type.Optional(Type.Boolean({ description: "Dry run; for action:'drive_download_folder', list/count recursively without writing local files or deleting existing destinations." })),
-  rawFlags: Type.Optional(Type.String({ description: "Extra gws flags." })),
-  timeout: Type.Optional(Type.Number({ description: "Timeout sec." })),
-  pretty: Type.Optional(Type.Boolean({ description: "Pretty JSON." })),
-});
+const optional = { string: (description: string) => Type.Optional(Type.String({ description })), boolean: (description: string) => Type.Optional(Type.Boolean({ description })) };
 
-function registerGoogleTool(pi: ExtensionAPI, toolName: string, label: string) {
+export function registerGoogleWorkspace(pi: ExtensionAPI, exec: ScopedExec = execScoped) {
   pi.registerTool({
-    name: toolName,
-    label,
-    description: GOOGLE_TOOL_DESCRIPTION,
-    parameters: GOOGLE_TOOL_PARAMETERS,
+    name: "google_workspace",
+    label: "Google Workspace",
+    description: "Google Workspace (Calendar, Gmail, Drive, Docs, Sheets) through the gws CLI.",
+    parameters: Type.Object({
+      action: StringEnum(ACTIONS, { description: "call=API method by path; help/schema=discovery; calendar_events; drive_download_folder; raw=gws args; auth." }),
+      path: Type.Optional(Type.Array(Type.String(), { description: "call/help: gws path, e.g. ['drive','files','list']." })),
+      params: Type.Optional(Type.Record(Type.String(), Type.Any(), { description: "Query/path parameters. No API keys." })),
+      body: Type.Optional(Type.Any({ description: "Request body." })),
+      fields: optional.string("Partial-response fields."),
+      target: optional.string("schema: dotted method, e.g. drive.files.list."),
+      resolveRefs: optional.boolean("schema: resolve $refs."),
+      calendarId: optional.string("calendar_events: default primary."),
+      when: Type.Optional(StringEnum(CALENDAR_WINDOWS, { description: "calendar_events window when timeMin/timeMax are omitted." })),
+      timeMin: optional.string("Start: RFC 3339 or YYYY-MM-DD."),
+      timeMax: optional.string("End: RFC 3339 or YYYY-MM-DD."),
+      timeZone: optional.string("Response time zone."),
+      q: optional.string("calendar_events: free-text filter."),
+      maxResults: Type.Optional(Type.Number({ description: "calendar_events: default 25." })),
+      pageAll: optional.boolean("Follow every page."),
+      pageLimit: Type.Optional(Type.Number({ description: "Maximum pages." })),
+      format: Type.Optional(StringEnum(["json", "table", "yaml", "csv"] as const)),
+      upload: optional.string("Local file to upload."),
+      uploadContentType: optional.string("Upload MIME type."),
+      output: optional.string("Write the response body to this local path."),
+      folderId: optional.string("drive_download_folder: Drive folder ID (preferred)."),
+      folderName: optional.string("drive_download_folder: exact folder name when the ID is unknown."),
+      destination: optional.string("drive_download_folder: local directory under cwd; default the folder name."),
+      overwrite: optional.boolean("drive_download_folder: replace a non-empty destination (old copy goes to the Trash)."),
+      manifest: optional.boolean("drive_download_folder: also write .drive-download-manifest.json."),
+      dryRun: optional.boolean("Validate or count without writing."),
+      args: Type.Optional(Type.Array(Type.String(), { description: "raw: gws arguments." })),
+      authAction: optional.string("auth: subcommand, e.g. status."),
+      scopes: Type.Optional(Type.Union([Type.String(), Type.Array(Type.String())], { description: "auth: scopes." })),
+      timeout: Type.Optional(Type.Number({ description: "Seconds; default 300." })),
+      pretty: optional.boolean("Pretty-print JSON output."),
+    }, { additionalProperties: false }),
+    prepareArguments: prepareGoogleArguments,
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      return executeGoogleWorkspace(pi, ctx.cwd, params, signal, onUpdate);
+      return execute(exec, ctx.cwd, params, signal, onUpdate);
     },
   });
-}
 
-function registerGoogleCommand(pi: ExtensionAPI, commandName: string, description: string) {
-  pi.registerCommand(commandName, {
-    description,
+  pi.registerCommand("google_workspace", {
+    description: "Run gws directly: /google_workspace status | /google_workspace drive files list --params '{\"pageSize\":2}'",
     handler: async (args, ctx) => {
-      const trimmed = args.trim();
       try {
-        if (!trimmed || trimmed === "status") {
-          const envStatus = loadGoogleEnv(ctx.cwd);
-          const status = `google_workspace: gws=${gwsExecutable()}; .env=${envStatus.envPath ?? "not found"}`;
-          ctx.ui.notify(status, "info");
+        const words = splitShellWords(args.trim()).filter((word, index) => !(index === 0 && ["workspace", "gws"].includes(word)));
+        if (!words.length || words[0] === "status") {
+          ctx.ui.notify(`google_workspace: gws=${gwsExecutable()}`, "info");
           return;
         }
-
-        const words = splitShellWords(trimmed);
-        const product = words.shift()?.toLowerCase();
-        if (product === "workspace" || product === "gws") {
-          const result = await executeGoogleWorkspace(pi, ctx.cwd, { product: "workspace", action: "raw", args: words });
-          ctx.ui.notify(String(result.content?.[0]?.text ?? "Done").slice(0, 4000), result.details?.ok === false ? "error" : "info");
-          return;
-        }
-        ctx.ui.notify("Usage: /google_workspace status | workspace <gws args...>", "warning");
+        const result = await execute(exec, ctx.cwd, { action: "raw", args: words });
+        ctx.ui.notify(String(result.content[0]?.text ?? "Done").slice(0, 4000), result.details?.ok === false ? "error" : "info");
       } catch (error: any) {
         ctx.ui.notify(`google_workspace error: ${String(error?.message ?? error)}`, "error");
       }
@@ -835,16 +502,4 @@ function registerGoogleCommand(pi: ExtensionAPI, commandName: string, descriptio
   });
 }
 
-export default function registerGoogleWorkspace(pi: ExtensionAPI) {
-  pi.on("session_start", async (_event, ctx) => {
-    loadGoogleEnv(ctx.cwd);
-  });
-
-  registerGoogleTool(pi, "google_workspace", "Google Workspace");
-
-  registerGoogleCommand(
-    pi,
-    "google_workspace",
-    "Run the Google Workspace helper. Examples: /google_workspace status | /google_workspace workspace drive files list --params '{\"pageSize\":2}' | /google_workspace workspace calendar events list --params '{\"calendarId\":\"primary\",\"timeMin\":\"2026-05-11T00:00:00Z\"}' | google_workspace action:'drive_download_folder' folderId:'...' destination:'projects/name'"
-  );
-}
+export default function googleWorkspace(pi: ExtensionAPI) { registerGoogleWorkspace(pi); }
