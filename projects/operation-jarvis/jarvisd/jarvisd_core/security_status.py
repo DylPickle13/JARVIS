@@ -125,14 +125,25 @@ def _lighting_data(features):
             'rssi': _feature(features, 'rssi', int)}
 
 
-def read_status(cli_path: str, alias: str, *, runner=run_cli) -> tuple[int, dict]:
+def health_outcome(code, body):
+    """True/False for a completed check; None when no new check occurred.
+
+    Contention and input rejection retain the previous observation without
+    refreshing its age; it expires normally if contention persists.
+    """
+    if code == 400 or not isinstance(body, dict) or body.get('errorCode') == 'device_busy':
+        return None
+    return body.get('ok') is True
+
+
+def read_status(cli_path: str, alias: str, *, runner=run_cli, record=True) -> tuple[int, dict]:
+    """``record=False`` lets the background poller confirm a failure first."""
     from .read_health import SECURITY_HEALTH
     code, body = METRICS.run('reads', _read_status, cli_path, alias, runner=runner)
     body['availability'] = 'available' if body.get('ok') is True else 'unavailable'
-    # Contention means no new check occurred. Retain the previous observation
-    # without refreshing its age; it expires normally if contention persists.
-    if code != 400 and body.get('errorCode') != 'device_busy':
-        SECURITY_HEALTH.record(alias, body.get('ok') is True)
+    outcome = health_outcome(code, body)
+    if record and outcome is not None:
+        SECURITY_HEALTH.record(alias, outcome)
     return code, body
 
 

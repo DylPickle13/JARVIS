@@ -1,5 +1,12 @@
-> **Single active release (2026-10-27 EDT):** `20261025T210452Z-presence-pause-marker`
-> is the only release referenced by the daemon and watchdog plists. On 2026-10-27 the
+> **Active release (2026-12-06 EST):** `20261206T144012Z-security-read-confirm`, copied
+> from `20261025T210452Z-presence-pause-marker` with only the security poller change
+> ([reconnect-gap confirmation](docs/shared-security-reader.md#reconnect-gap-confirmation--deployed-2026-12-06-est)).
+> `JARVISD_SECURITY_CLI` and `JARVISD_DEVICE_REGISTRY` still reference the 2026-10-25
+> release, which must be retained. Daemon, watchdog and other `source/repository` paths
+> moved to the new release; prior plists are saved there as `prior-*.plist`.
+>
+> **Single active release (2026-10-27 EDT, superseded):** `20261025T210452Z-presence-pause-marker`
+> was the only release referenced by the daemon and watchdog plists. On 2026-10-27 the
 > owner-requested consolidation (`consolidate.py`, report `consolidation-report.json`
 > in that release) moved the daemon WorkingDirectory, `JARVISD_SECURITY_CLI`
 > (`security-reader/`, copied unchanged) and the watchdog (`resurrector.sh`,

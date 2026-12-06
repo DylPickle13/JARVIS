@@ -22,22 +22,25 @@ class PollTests(unittest.TestCase):
     def test_serial_completion_relative_no_catchup_and_stop(self):
         now = [0.0]
         calls = []
-        def reader(cli, alias):
+        def reader(cli, alias, *, record):
+            self.assertIs(record, False)
             calls.append(alias)
             now[0] += 10
+            return 200, {'ok': True}
         poller = SecurityPoller('/fixture', ('door', 'motion'), reader=reader, clock=lambda: now[0])
         self.assertEqual(calls, [])
-        poller.tick()
-        self.assertEqual(calls, ['door', 'motion'])
-        poller.tick()
-        self.assertEqual(len(calls), 2)
-        now[0] = 1000
-        poller.tick()
-        self.assertEqual(calls, ['door', 'motion', 'door', 'motion'])
-        poller.stop()
-        now[0] = 2000
-        poller.tick()
-        self.assertEqual(len(calls), 4)
+        with patch.object(read_health, 'SECURITY_HEALTH', read_health.ReadHealth()):
+            poller.tick()
+            self.assertEqual(calls, ['door', 'motion'])
+            poller.tick()
+            self.assertEqual(len(calls), 2)
+            now[0] = 1000
+            poller.tick()
+            self.assertEqual(calls, ['door', 'motion', 'door', 'motion'])
+            poller.stop()
+            now[0] = 2000
+            poller.tick()
+            self.assertEqual(len(calls), 4)
 
     def test_unexpected_exception_invalidates_health_and_continues(self):
         tracker = read_health.ReadHealth()
@@ -47,6 +50,109 @@ class PollTests(unittest.TestCase):
         self.assertEqual(reader.call_count, 2)
         self.assertEqual(tracker.snapshot()['door']['availability'], 'unavailable')
         self.assertNotIn('PRIVATE', json.dumps(tracker.snapshot()))
+
+
+class ConfirmationTests(unittest.TestCase):
+    """Shared-snapshot reconnect gaps are confirmed before they are recorded."""
+    GAP = (503, {'ok': False, 'errorCode': 'shared_snapshot_unavailable'})
+
+    def setUp(self):
+        self.now = [0.0]
+        self.tracker = read_health.ReadHealth(clock=lambda: self.now[0])
+        patcher = patch.object(read_health, 'SECURITY_HEALTH', self.tracker)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.results = []
+        self.calls = []
+        def reader(cli, alias, *, record):
+            self.assertIs(record, False)
+            self.calls.append(self.now[0])
+            result = self.results.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        self.poller = SecurityPoller('/fixture', ('door',), reader=reader, clock=lambda: self.now[0])
+
+    def run_at(self, when, result):
+        self.now[0] = when
+        self.results.append(result)
+        self.poller.tick()
+        self.assertEqual(self.results, [], 'read was not due')
+        return self.tracker.snapshot()['door']
+
+    def test_reconnect_gap_is_retried_and_never_recorded(self):
+        self.assertEqual(self.run_at(0, (200, {'ok': True}))['availability'], 'available')
+        row = self.run_at(60, self.GAP)
+        self.assertEqual((row['availability'], row['consecutiveFailures'], row['ageSeconds']),
+                         ('available', 0, 60.0))  # Held: age is not refreshed.
+        self.now[0] = 69
+        self.poller.tick()
+        self.assertEqual(self.calls, [0, 60])  # Confirmation waits 10 s.
+        row = self.run_at(70, self.GAP)
+        self.assertEqual(row['availability'], 'available')
+        row = self.run_at(80, (200, {'ok': True}))
+        self.assertEqual((row['availability'], row['consecutiveFailures'], row['ageSeconds']),
+                         ('available', 0, 0.0))
+        self.now[0] = 139
+        self.poller.tick()
+        self.assertEqual(self.calls, [0, 60, 70, 80])  # Normal cadence resumes.
+
+    def test_persistent_gap_records_every_held_failure(self):
+        self.run_at(0, (200, {'ok': True}))
+        for when in (60, 70, 80):
+            self.assertEqual(self.run_at(when, self.GAP)['availability'], 'available')
+        row = self.run_at(90, self.GAP)
+        self.assertEqual((row['availability'], row['consecutiveFailures'], row['reason']),
+                         ('unavailable', 4, 'read_failed'))
+        self.now[0] = 149
+        self.poller.tick()
+        self.assertEqual(self.calls, [0, 60, 70, 80, 90])  # Back to normal cadence.
+        row = self.run_at(150, self.GAP)  # Already unavailable: no further hold.
+        self.assertEqual((row['availability'], row['consecutiveFailures']), ('unavailable', 5))
+        self.assertEqual(self.run_at(210, (200, {'ok': True}))['availability'], 'available')
+
+    def test_no_hold_without_available_observation(self):
+        row = self.run_at(0, self.GAP)  # Startup: nothing to protect.
+        self.assertEqual((row['availability'], row['consecutiveFailures']), ('unavailable', 1))
+        self.run_at(60, (200, {'ok': True}))
+        self.tracker.ttl = 50
+        row = self.run_at(120, self.GAP)  # Previous observation already expired.
+        self.assertEqual((row['availability'], row['reason']), ('unavailable', 'read_failed'))
+
+    def test_device_failures_and_exceptions_record_immediately(self):
+        self.run_at(0, (200, {'ok': True}))
+        row = self.run_at(60, (503, {'ok': False, 'errorCode': 'timeout'}))
+        self.assertEqual(row['availability'], 'unavailable')
+        self.run_at(120, (200, {'ok': True}))
+        self.run_at(180, self.GAP)  # Held...
+        row = self.run_at(190, RuntimeError('PRIVATE'))  # ...then a bug: report both.
+        self.assertEqual((row['availability'], row['consecutiveFailures']), ('unavailable', 2))
+        self.assertNotIn('PRIVATE', json.dumps(self.tracker.snapshot()))
+
+    def test_contention_is_not_a_check(self):
+        busy = (503, {'ok': False, 'errorCode': 'device_busy'})
+        self.run_at(0, (200, {'ok': True}))
+        row = self.run_at(60, busy)
+        self.assertEqual((row['availability'], row['consecutiveFailures'], row['ageSeconds']),
+                         ('available', 0, 60.0))
+        self.now[0] = 119
+        self.poller.tick()
+        self.assertEqual(self.calls, [0, 60])  # Normal cadence when nothing is held.
+        self.run_at(120, self.GAP)
+        self.run_at(130, busy)  # Held confirmation keeps the short cadence.
+        row = self.run_at(140, (200, {'ok': True}))
+        self.assertEqual((row['availability'], row['consecutiveFailures']), ('available', 0))
+
+    def test_read_status_record_flag(self):
+        from jarvisd_core import security_status
+        body = {'ok': False, 'errorCode': 'shared_snapshot_unavailable'}
+        with patch.object(security_status, '_read_status', return_value=(503, dict(body))):
+            security_status.read_status('/fixture', 'door', record=False)
+            self.assertNotIn('door', self.tracker.snapshot())
+            security_status.read_status('/fixture', 'door')
+            self.assertEqual(self.tracker.snapshot()['door']['availability'], 'unavailable')
+        self.assertIsNone(security_status.health_outcome(400, {'ok': False}))
+        self.assertIsNone(security_status.health_outcome(503, {'errorCode': 'device_busy'}))
 
 
 class ProjectionTests(unittest.TestCase):
