@@ -28,6 +28,7 @@ Extensions import these shared helpers from `.pi/extensions/lib/`:
 - `lib/path.ts`: safe user path normalization helpers.
 - `lib/text.ts`: truncation, tail-bounding of command output, and terminal-transcript cleanup.
 - `lib/ssh-remote-path.ts`: working-directory normalization and allow-list checks for POSIX and Windows hosts.
+- `lib/shell-quote.ts`: the one POSIX shell-quoting helper. `ssh` and the REAPER bridge build remote commands with it; `google_workspace` uses the bare-when-plain form to display commands.
 - `lib/reaper-query-policy.ts`: REAPER query guidance included in the `reaper` playbook.
 - `lib/attach/`: private transactional attachment storage, image preparation, native-picker invocation, temporary Mac SSH picker transport, and the exact-process mobile Unix-socket endpoint used by `/attach` and the native iPhone paperclip.
 - `lib/ssh-pty.ts`: local `node-pty` wrapper and headless xterm screen used for bidirectional SSH terminal sessions. Runtime dependencies are declared in `lib/package.json`.

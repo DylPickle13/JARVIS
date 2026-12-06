@@ -10,6 +10,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 
+import { shellQuote } from "./lib/shell-quote";
 import { createHeadlessTerminal, spawnSshPty, terminalScreen, type IPty, type Terminal } from "./lib/ssh-pty";
 import { resolveRemoteCwd } from "./lib/ssh-remote-path";
 import { formatBytes, stripTerminalOutput, tailForModel } from "./lib/text";
@@ -275,10 +276,6 @@ function aliasDescription(byAlias: Map<string, HostConfig>): string {
 
 const HOST_ALIASES_DESCRIPTION = aliasDescription(hostRegistry.byAlias);
 const DEFAULT_HOST_DESCRIPTION = DEFAULT_HOST_ALIAS || "host required";
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
 
 function cleanSingleLine(value: unknown): string {
   return String(value ?? "")

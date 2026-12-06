@@ -8,6 +8,7 @@ import { Type } from "typebox";
 
 import { findAncestorFile, parseDotEnv } from "./lib/env";
 import { execScoped, type ScopedExec } from "./lib/exec";
+import { shellQuoteIfNeeded } from "./lib/shell-quote";
 import { truncate } from "./lib/text";
 
 const ACTIONS = ["call", "help", "schema", "calendar_events", "drive_download_folder", "raw", "auth"] as const;
@@ -33,13 +34,8 @@ function redactText(text: string): string {
     .replace(/((?:key|api_key|apiKey|developerKey|access_token|refresh_token|token|client_secret)=)[^&\s]+/gi, "$1<redacted>");
 }
 
-function shellQuote(value: string): string {
-  if (/^[A-Za-z0-9_/@%+=:,./-]+$/.test(value)) return value;
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 function commandText(args: string[]): string {
-  return ["gws", ...args.map((arg) => shellQuote(redactText(arg)))].join(" ");
+  return ["gws", ...args.map((arg) => shellQuoteIfNeeded(redactText(arg)))].join(" ");
 }
 
 function splitShellWords(input: string): string[] {

@@ -62,7 +62,7 @@ test('the bridge runs ssh against the fixed alias with options closed and Lua on
   assert.equal(command, 'ssh');
   assert.deepEqual(args.slice(0, 4), ['-o', 'BatchMode=yes', '--', 'mac-mini-16']);
   assert.equal(args.length, 5);
-  assert.match(args[4], /^cd '\/tmp\/qa runner'"'"'s' && python3 -m reaper_bridge --timeout 5 'run' '-'$/);
+  assert.match(args[4], /^cd '\/tmp\/qa runner'\\''s' && python3 -m reaper_bridge --timeout 5 'run' '-'$/);
   assert.equal(options.stdin, "return 'it''s'", 'Lua travels on stdin, never in the command line');
   assert.equal(options.timeout, 7000);
 

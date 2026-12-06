@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { execScoped, type ScopedExec } from "./lib/exec";
+import { shellQuote } from "./lib/shell-quote";
 
 // One REAPER host. The alias must exist in ~/.ssh/config; it is an owner
 // setting, not something the model chooses.
@@ -15,10 +16,6 @@ const MAX_TIMEOUT_SECONDS = 120;
 function clampTimeoutSeconds(value: unknown): number {
   const seconds = typeof value === "number" && Number.isFinite(value) ? value : DEFAULT_TIMEOUT_SECONDS;
   return Math.max(1, Math.min(MAX_TIMEOUT_SECONDS, seconds));
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'"'"'`)}'`;
 }
 
 function truncateForTool(text: string, max = 60_000): string {
