@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jiti } from './helpers/pi-import.mjs';
@@ -37,7 +36,7 @@ test('notify is model-callable with only title/message and no automatic event ho
   assert.match(usage, /blockers needing sir's input/);
   assert.match(usage, /important updates—not every turn/);
   assert.match(usage, /Honour explicit completion-alert requests after verification/);
-  assert.match(privacy, /Lock Screen: short, non-sensitive text/);
+  assert.match(privacy, /Lock Screen: short, non-sensitive; no credentials/);
   for (const excluded of ['credentials', 'private paths', 'raw prompts', 'conversation excerpts']) {
     assert(privacy.includes(excluded), excluded);
   }
@@ -157,8 +156,14 @@ test('dispatcher waits for a validated receipt and uses literal stdin only', asy
   const request = { title: 'Literal "$(not shell)"', message: 'Ready' };
   const resultPromise = dispatch(request);
   assert.equal(invocations.length, 1);
+  // Fixed executable and argv, awaited through pipes: no shell, nothing detached.
   assert.equal(invocations[0][0], '/opt/homebrew/bin/python3');
+  assert.equal(invocations[0][1].length, 2);
+  assert.match(invocations[0][1][0], /\/projects\/operation-jarvis\/jarvisd\/jarvisd_core\/scheduler\/session_completion\.py$/);
   assert.equal(invocations[0][1].at(-1), '--notify');
+  assert.deepEqual(invocations[0][2].stdio, ['pipe', 'pipe', 'ignore']);
+  assert.equal(invocations[0][2].shell, undefined);
+  assert.equal(invocations[0][2].detached, undefined);
   assert(!JSON.stringify(invocations[0]).includes(request.title));
   assert.equal(JSON.parse(child.stdin.read().toString()).title, request.title);
   child.stdout.write(JSON.stringify(accepted));
@@ -189,11 +194,4 @@ test('dispatcher returns unknown without retry on abort, malformed output, overf
   const promise = createNotificationDispatcher(() => child)({});
   child.emit('error', new Error('private spawn diagnostic'));
   assert.equal((await promise).outcome, 'unavailable');
-});
-
-test('helper invocation uses fixed executable/argv and stdin, not shell or detached fire-and-forget', () => {
-  const source = readFileSync(join(root, '.pi/extensions/44-notify.ts'), 'utf8');
-  assert.match(source, /child\.stdin\.end\(JSON\.stringify\(request\)\)/);
-  assert.match(source, /"--notify"/);
-  assert.doesNotMatch(source, /shell:|detached:|ctx\.ui\.notify/);
 });

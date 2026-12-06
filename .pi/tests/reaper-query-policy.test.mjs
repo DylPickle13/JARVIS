@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { jiti } from './helpers/pi-import.mjs';
 
 const { REAPER_QUERY_GUIDELINES: policy } = await jiti.import(resolve(import.meta.dirname, '../extensions/lib/reaper-query-policy.ts'));
-const { default: registerBridge } = await jiti.import(resolve(import.meta.dirname, '../extensions/58-reaper-bridge.ts'));
+const { default: registerBridge, registerReaperBridge, prepareReaperArguments } = await jiti.import(resolve(import.meta.dirname, '../extensions/58-reaper-bridge.ts'));
 const { default: registerLazy } = await jiti.import(resolve(import.meta.dirname, '../extensions/99-lazy-tools.ts'));
 const { default: registerSlim } = await jiti.import(resolve(import.meta.dirname, '../extensions/98-slim-provider-payload.ts'));
 
@@ -13,7 +13,7 @@ const tools = new Map();
 registerBridge({ registerTool: tool => tools.set(tool.name, tool) });
 const resultText = result => result.content.map(part => part.text || '').join('\n');
 
-function lazyFixture(autoLoad = false) {
+function lazyFixture() {
   const definitions = new Map([...['read', 'ssh', 'memory'], ...tools.keys()].map(name => [name, tools.get(name) || { name }]));
   const handlers = new Map();
   let active = [...definitions.keys()];
@@ -24,7 +24,6 @@ function lazyFixture(autoLoad = false) {
     getAllTools: () => [...definitions.values()],
     getActiveTools: () => active,
     setActiveTools: names => { active = [...names]; },
-    ...(autoLoad ? { setLazyTools() {} } : {}),
   };
   registerLazy(pi);
   handlers.get('session_start')();
@@ -35,14 +34,41 @@ function assertPolicy(text) {
   for (const line of policy) assert(text.includes(line), `missing REAPER guidance: ${line}`);
 }
 
-test('both REAPER tools carry the same source-query policy without changing callable parameters', () => {
+test('REAPER tools expose no host choice and keep the page budget beside the code parameter', () => {
   assert.deepEqual([...tools.keys()], ['reaper_ping', 'reaper_lua']);
-  for (const tool of tools.values()) assert.deepEqual(tool.promptGuidelines, policy);
-  assert.deepEqual(Object.keys(tools.get('reaper_ping').parameters.properties), ['timeoutSeconds', 'host', 'remoteDir']);
-  assert.deepEqual(Object.keys(tools.get('reaper_lua').parameters.properties), ['code', 'timeoutSeconds', 'host', 'remoteDir']);
+  // The policy reaches the model once, in the playbook; not again as system rules.
+  for (const tool of tools.values()) assert.equal(tool.promptGuidelines, undefined);
+  assert.deepEqual(Object.keys(tools.get('reaper_ping').parameters.properties), ['timeoutSeconds', 'remoteDir']);
+  assert.deepEqual(Object.keys(tools.get('reaper_lua').parameters.properties), ['code', 'timeoutSeconds', 'remoteDir']);
+  for (const tool of tools.values()) assert.equal(tool.parameters.additionalProperties, false);
   assert.match(tools.get('reaper_lua').parameters.properties.code.description, /50 rows and 8 KiB/);
-  assert.match(tools.get('reaper_ping').description, /never dump REAPER's full accessibility tree/);
-  assert.match(tools.get('reaper_lua').description, /small, filtered pages/);
+});
+
+test('calls written against the old schema keep working only for the one REAPER host', () => {
+  assert.deepEqual(prepareReaperArguments({ code: 'return 1', host: 'mac-mini-16' }), { code: 'return 1' });
+  // Any other host is left in place, so the strict schema rejects the call.
+  for (const host of ['master-chief', '-oProxyCommand=touch /tmp/x', 7]) {
+    assert.deepEqual(prepareReaperArguments({ code: 'return 1', host }), { code: 'return 1', host });
+  }
+});
+
+test('the bridge runs ssh against the fixed alias with options closed and Lua on stdin', async () => {
+  const calls = [], registered = new Map();
+  const exec = async (command, args, options) => { calls.push({ command, args, options }); return { code: 0, stdout: '{"ok":true}', stderr: '', killed: false }; };
+  registerReaperBridge({ registerTool: tool => registered.set(tool.name, tool) }, exec);
+  const result = await registered.get('reaper_lua').execute('id', { code: "return 'it''s'", remoteDir: "/tmp/qa runner's", timeoutSeconds: 5 });
+  assert.equal(result.content[0].text, '{"ok":true}');
+  const [{ command, args, options }] = calls;
+  assert.equal(command, 'ssh');
+  assert.deepEqual(args.slice(0, 4), ['-o', 'BatchMode=yes', '--', 'mac-mini-16']);
+  assert.equal(args.length, 5);
+  assert.match(args[4], /^cd '\/tmp\/qa runner'"'"'s' && python3 -m reaper_bridge --timeout 5 'run' '-'$/);
+  assert.equal(options.stdin, "return 'it''s'", 'Lua travels on stdin, never in the command line');
+  assert.equal(options.timeout, 7000);
+
+  const failing = new Map();
+  registerReaperBridge({ registerTool: tool => failing.set(tool.name, tool) }, async () => ({ code: null, stdout: '', stderr: '', killed: true }));
+  await assert.rejects(failing.get('reaper_ping').execute('id', {}), /Timed out after 12s/);
 });
 
 test('policy addresses the Actions-window trigger before serialization, not just display truncation', () => {
@@ -75,12 +101,6 @@ test('explicit and repeated REAPER loading return the policy, including when sch
   assert.match(resultText(repeated), /Do not guess REAPER\/ReaScript API signatures/);
 });
 
-test('automatic REAPER loading also injects the policy before a direct tool result', () => {
-  const { handlers } = lazyFixture(true);
-  const result = handlers.get('tool_call')({ toolName: 'reaper_ping' });
-  assertPolicy(result.toolResultContent.map(part => part.text).join('\n'));
-});
-
 test('REAPER query guidance is absent from unrelated group loading and generic loader rules', async () => {
   const { loader } = lazyFixture();
   const result = await loader.execute('inert', { groups: ['memory'] });
@@ -95,7 +115,7 @@ test('loading all groups retains the REAPER policy', async () => {
   assertPolicy(resultText(await loader.execute('inert', { groups: ['all'] })));
 });
 
-test('provider slimming preserves the direct REAPER query descriptions and code budget', () => {
+test('provider slimming passes the REAPER schemas through untouched', () => {
   const handlers = new Map();
   registerSlim({ on: (name, handler) => handlers.set(name, handler) });
   const payload = { tools: [...tools.values()].map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters })) };

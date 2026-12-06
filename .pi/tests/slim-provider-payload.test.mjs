@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import slimProviderPayload from '../extensions/98-slim-provider-payload.ts';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { piRuntimeRoot } from '../scripts/pi-runtime.mjs';
+import slimProviderPayload, { PROMPT_LINE_COMPACTIONS } from '../extensions/98-slim-provider-payload.ts';
 
 const handlers = new Map();
 slimProviderPayload({ on: (event, handler) => handlers.set(event, handler) });
@@ -82,13 +84,16 @@ test('preserves strict validation constraints in Responses, Messages, and Chat t
   assert.deepEqual(tools, original);
 });
 
-test('keeps focused Operation JARVIS purpose and parameter meanings on all provider shapes', () => {
-  const tool = { name: 'operation_jarvis_purifier', description: 'Operation JARVIS household purifier control', parameters: schema };
-  const tools = [tool, { name: tool.name, description: tool.description, input_schema: schema }, { type: 'function', function: tool }];
-  assert.deepEqual(compact({ tools }).tools, tools);
-  for (const type of ['tool_search_output', 'additional_tools']) {
-    const deferred = [{ type, tools }];
-    assert.deepEqual(compact({ input: deferred }).input, deferred);
+test('JARVIS-owned tools pass through untouched on every provider shape', () => {
+  // Their descriptions and parameter meanings are written once, at the source.
+  for (const name of ['operation_jarvis_purifier', 'ssh', 'load_tools', 'google_workspace', 'github_cli', 'browser_click', 'memory', 'jarvis_cron', 'notify']) {
+    const tool = { name, description: 'Source description', parameters: schema };
+    const tools = [tool, { name, description: tool.description, input_schema: schema }, { type: 'function', function: tool }];
+    assert.deepEqual(compact({ tools }).tools, tools, name);
+    for (const type of ['tool_search_output', 'additional_tools']) {
+      const deferred = [{ type, tools }];
+      assert.deepEqual(compact({ input: deferred }).input, deferred, name);
+    }
   }
 });
 
@@ -148,64 +153,26 @@ test('web-access schemas and unknown addition formats stay stock', () => {
   assert.deepEqual(compact({ input }).input, input);
 });
 
-const ruleCompactionCases = [
-  [
-    "- Use read to examine files instead of cat or sed.",
-    "- Examine files with read, not cat/sed."
-  ],
-  [
-    "- You can inspect PI_* environment variables for current model and session details.",
-    "- Inspect PI_* env vars for current model/session details."
-  ],
-  [
-    "- Use edit for precise changes (edits[].oldText must match exactly)",
-    "- Precise edits: use edit; edits[].oldText must match exactly."
-  ],
-  [
-    "- When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
-    "- Batch separate changes in one file into one edit call (multiple edits[])."
-  ],
-  [
-    "- Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
-    "- Match edits[].oldText against the original, not earlier edits; no overlapping/nested edits. Merge nearby changes into one edit."
-  ],
-  [
-    "- Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
-    "- Keep edits[].oldText minimal but unique; no large unchanged padding."
-  ],
-  [
-    "- Use local coding tools on mac-mini-64; use ssh only for configured remote hosts and always pass host.",
-    "- Local coding: mac-mini-64. SSH: configured remote hosts only; always pass host."
-  ],
-  [
-    "- Use exec for captured commands, pty:true for a local TUI, or start/input/read/close for stateful RPC sessions.",
-    "- SSH: exec=captured commands; pty:true=local TUI; start/input/read/close=stateful RPC."
-  ],
-  [
-    "- Do not change long-running remote services without sir's explicit request.",
-    "- Change long-running remote services only at sir's explicit request."
-  ],
-  [
-    "- Pass the user's natural-language request unchanged when possible; the tool internally chooses place search, geocoding, or Routes API.",
-    "- Pass natural-language Maps requests unchanged when possible; tool selects place search/geocoding/Routes API."
-  ],
-  [
-    "- For ambiguous local searches such as 'coffee near me', maps uses the configured local context, defaulting to Pickering, Ontario, Canada.",
-    "- Ambiguous local Maps searches (e.g. 'coffee near me') use configured context; default Pickering, Ontario, Canada."
-  ],
-  [
-    "- Do not pass API keys or hidden location details in query. If the tool reports missing configuration, tell sir to set GOOGLE_MAPS_API_KEY in .env.",
-    "- No API keys/hidden location details in query. Missing Maps config: tell sir to set GOOGLE_MAPS_API_KEY in .env."
-  ],
-  [
-    "- Lock Screen: short, non-sensitive text; no credentials, private paths, raw prompts or conversation excerpts. Sanitization/truncation may use a generic preview.",
-    "- Lock Screen: short, non-sensitive; no credentials/private paths/raw prompts/conversation excerpts. Sanitization/truncation may use a generic preview."
-  ],
-  [
-    "- Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.",
-    "- Use codemode to batch independent calls (Promise.allSettled), chain calls, or filter large output; avoid many separate calls."
-  ]
-];
+const ruleCompactionCases = Object.entries(PROMPT_LINE_COMPACTIONS);
+
+test('every rewritten line is one the installed Pi still emits', () => {
+  // A key that upstream has reworded silently stops matching. Fail here so it is
+  // pruned or updated, instead of the map filling up with dead entries.
+  const files = [];
+  (function walk(directory) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(join(directory, entry.name)); }
+      else if (entry.name.endsWith('.js')) files.push(readFileSync(join(directory, entry.name), 'utf8'));
+    }
+  })(join(piRuntimeRoot(), 'dist'));
+  const emitted = files.join('\n');
+  assert(ruleCompactionCases.length > 0);
+  for (const [line] of ruleCompactionCases) {
+    const text = line.replace(/^- /, '');
+    const snippet = text.replace(/^[a-z_]+: /, ''); // "- name: snippet" lines are assembled from a tool's promptSnippet
+    assert(emitted.includes(text) || emitted.includes(snippet), `Pi no longer emits: ${line}`);
+  }
+});
 
 test('known rule compactions preserve reviewed meaning in persisted and request instructions', () => {
   for (const [original, expected] of ruleCompactionCases) {

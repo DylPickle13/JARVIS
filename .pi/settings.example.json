@@ -4,7 +4,7 @@
   "compaction": {
     "enabled": true,
     "reserveTokens": 16384,
-    "keepRecentTokens": 8000
+    "keepRecentTokens": 20000
   },
   "extensions": [
     "-builtin:llama.cpp",
@@ -12,7 +12,7 @@
   ],
   "packages": [
     {
-      "source": "npm:pi-web-access@0.33.0",
+      "source": "npm:pi-web-access@0.48.0",
       "skills": []
     }
   ],

@@ -2,21 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { REAPER_QUERY_GUIDELINES } from "./lib/reaper-query-policy";
 
-type CanonicalToolGroup =
-  | "memory"
-  | "operation_jarvis"
-  | "github"
-  | "google"
-  | "cron"
-  | "browser"
-  | "reaper"
-  | "apple_notes"
-  | "maps";
-type ToolGroup = CanonicalToolGroup | "all";
-type ConcreteToolGroup = CanonicalToolGroup;
-type GuidanceGroup = ConcreteToolGroup;
-
-const ALWAYS_ON_TOOLS = [
+export const ALWAYS_ON_TOOLS = [
   "read",
   "bash",
   "edit",
@@ -30,7 +16,9 @@ const ALWAYS_ON_TOOLS = [
   "load_tools",
 ] as const;
 
-const TOOL_GROUPS: Record<ConcreteToolGroup, readonly string[]> = {
+// The single registry of optional groups. Summaries feed the load_tools
+// description; playbooks are returned when a group is loaded.
+export const TOOL_GROUPS = {
   memory: ["memory"],
   operation_jarvis: ["operation_jarvis_presence", "operation_jarvis_plugs", "operation_jarvis_purifier", "operation_jarvis_media", "operation_jarvis_security", "operation_jarvis_automations"],
   github: ["github_cli"],
@@ -51,35 +39,21 @@ const TOOL_GROUPS: Record<ConcreteToolGroup, readonly string[]> = {
     "browser_tabs",
     "browser_close",
   ],
-  apple_notes: [
-    "apple_notes_search",
-    "apple_notes_read",
-    "apple_notes_write",
-    "apple_notes_update",
-    "apple_notes_delete",
-  ],
-  maps: ["maps"],
-};
+} as const satisfies Record<string, readonly string[]>;
 
-const GROUP_SUMMARIES: Record<ConcreteToolGroup, string> = {
+export type ToolGroup = keyof typeof TOOL_GROUPS;
+
+export const GROUP_SUMMARIES: Record<ToolGroup, string> = {
   memory: "durable facts/preferences/workflows; no secrets",
   operation_jarvis: "home lights/plugs, purifier, Cast/Spotify/speech, Tapo security and automations/door protocols",
-  github: "guarded GitHub CLI",
+  github: "GitHub PRs/issues/releases/API through guarded gh; not local git",
   google: "Calendar, Gmail, Drive, Docs, Sheets",
   cron: "private Pi/JARVIS scheduled jobs/results",
   reaper: "live REAPER on mac-mini-16; inline Lua",
   browser: "visible Chrome for rendered/interactive web",
-  apple_notes: "Apple Notes read/write; iCloud default",
-  maps: "Google Maps places/addresses/directions/travel time",
 };
 
-const GROUP_NAMES = Object.keys(TOOL_GROUPS) as ConcreteToolGroup[];
-const LOADABLE_GROUPS_TEXT = `${GROUP_NAMES.map((name) => `${name}=${GROUP_SUMMARIES[name]}`).join("; ")}; all=all loadable groups`;
-const BASELINE_TOOLS_TEXT = "coding, ssh, web_search/fetch_content/get_search_content, notify";
-const LOAD_TOOLS_DESCRIPTION = `Activate optional tools for this session by exact group name: ${LOADABLE_GROUPS_TEXT}.`;
-const LOAD_TOOLS_PROMPT_SNIPPET = "Activate optional tool groups; see its schema for group names.";
-
-const GROUP_GUIDANCE: Record<GuidanceGroup, { skill: string; lines: readonly string[] }> = {
+export const GROUP_GUIDANCE: Record<ToolGroup, { skill: string; lines: readonly string[] }> = {
   memory: {
     skill: "durable memory",
     lines: [
@@ -93,17 +67,17 @@ const GROUP_GUIDANCE: Record<GuidanceGroup, { skill: string; lines: readonly str
   google: {
     skill: "google-access",
     lines: [
-      "Use `google_workspace` for Workspace intents: Calendar/events/schedule, Gmail/email/mail, Drive/files/folders, Docs, and Sheets; do not guess shell commands like `gdrive`, `gapi`, or `gsutil`.",
-      "Actions: `calendar_events` for Calendar, `drive_download_folder` for recursive Drive folders, generic `call` with `path` for Workspace APIs, `status`/`services`/`help`/`schema` for discovery, and `auth`/`raw` only when needed.",
-      "Examples: Calendar `google_workspace({ action: \"calendar_events\", calendarId: \"primary\", when: \"upcoming\", maxResults: 10, pretty: true })`; Drive list `path:[\"drive\",\"files\",\"list\"]`; Gmail list `path:[\"gmail\",\"users\",\"messages\",\"list\"], params:{ userId:\"me\", maxResults:10 }`; Docs/Sheets use `call` plus `help`/`schema`.",
-      "Drive folder download: use `action: \"drive_download_folder\"`, prefer `folderId` (exact unique `folderName` also works), keep `destination` under cwd, use `dryRun: true` to count without writes, and only use `overwrite: true` with explicit intent. Supports subfolders, Google editor exports, JSON media, and manifests.",
-      "Workspace writes/destructive calls require explicit user intent; include IDs, request body under `json`/`body`, and verify with a read/list call when feasible. Never pass API keys/secrets in params.",
+      "Use `google_workspace` for Calendar, Gmail, Drive, Docs and Sheets; do not guess shell commands like `gdrive`, `gapi`, or `gsutil`.",
+      "Actions: `call` with `path` for any Workspace API method, `calendar_events` for Calendar listings, `drive_download_folder` for recursive Drive folders, `help`/`schema` for discovery, and `raw`/`auth` only when needed.",
+      "Examples: Calendar `google_workspace({ action: \"calendar_events\", when: \"upcoming\", maxResults: 10, pretty: true })`; Drive list `action:\"call\", path:[\"drive\",\"files\",\"list\"]`; Gmail list `path:[\"gmail\",\"users\",\"messages\",\"list\"], params:{ userId:\"me\", maxResults:10 }`; request bodies go in `body`.",
+      "Drive folder download: prefer `folderId` (an exact unique `folderName` also works), keep `destination` under cwd, and use `dryRun: true` to count without writing. `overwrite: true` needs explicit intent: the new copy is downloaded first, the old directory is then moved to the Trash, and version-controlled directories are refused.",
+      "Workspace writes/destructive calls require explicit user intent; include IDs, and verify with a read/list call when feasible. Never pass API keys/secrets in params.",
     ],
   },
   operation_jarvis: {
     skill: "Operation JARVIS household control",
     lines: [
-      "Prefer `operation_jarvis_*` tools for routine household control. Owner-requested standalone CLI diagnosis/commissioning is allowed with existing confirmation, identity, locking, privacy and unknown-write safeguards intact; the D235 quick-response upload guard is owner-removed, so a new add may proceed after an unknown outcome. Plugs control electrical power; media controls playback/speech; security reads devices and controls L930-5 lighting with light-set; automations manages Tapo cloud rules, not Pi cron jobs or Minecraft.",
+      "Prefer `operation_jarvis_*` tools for routine household control. Owner-requested standalone CLI diagnosis/commissioning is allowed with existing confirmation, identity, locking, privacy and unknown-write safeguards intact; the D235 quick-response upload guard is owner-removed, so a new add may proceed after an unknown outcome. Files/shell/SSH/web remain allowed for JARVIS integration diagnosis/maintenance. Plugs control electrical power; media controls playback/speech; security reads devices and controls L930-5 lighting with light-set; automations manages Tapo cloud rules, not Pi cron jobs or Minecraft.",
       "Examples: `operation_jarvis_plugs({action:\"on\",plug:\"lamp\"})`; `operation_jarvis_media({action:\"speak\",text:\"Ready, sir.\"})`; `operation_jarvis_purifier({action:\"set\",setting:\"mode\",value:\"auto\"})`.",
       "Discover unclear selectors with plugs/purifier list, security devices, or automations list. No inferred group writes. Purifier list is discovery; status-all refreshes readings. Wait for writes; retryCooldown is an owner-authorized recovery read only.",
       "For named protocols use automations describe/enable/disable with the exact current name. Enable is not execute. Enabling can cause immediate or later physical actions; disabling does not stop an already sounding alarm. Unknown write outcome means stop, inspect, never replay.",
@@ -113,10 +87,10 @@ const GROUP_GUIDANCE: Record<GuidanceGroup, { skill: string; lines: readonly str
   github: {
     skill: "guarded GitHub CLI",
     lines: [
-      "For GitHub or `gh` work, load the `github` group and use `github_cli`; never run `gh` through `bash`. If the unlocked tool is unavailable, report the tool failure.",
+      "Use `github_cli` for GitHub-hosted objects (PRs, issues, releases, repository settings, API); never run `gh` through `bash`. If the tool is unavailable, report the tool failure.",
       "Pass `args` as CLI tokens after the `gh` binary. Never include GitHub tokens, Authorization headers, or secrets; the tool loads and redacts its configured token.",
-      "Use local `bash` for ordinary repository-local `git` status, diff, add, commit, log, and branch operations.",
-      "Set `allowDangerous: true` only after explicit confirmation for dangerous GitHub mutations; token-printing and unsafe auth commands remain blocked.",
+      "Use local `bash` for ordinary repository-local `git` status, diff, add, commit, push, log, and branch operations.",
+      "Reads and routine writes (create, comment, edit, review) run directly. Destructive or irreversible commands (delete, merge, archive, transfer, cancel, secrets, keys, API writes) are refused unless `allowDangerous: true`; set it only after explicit confirmation. Token-printing and auth commands remain blocked.",
     ],
   },
   cron: {
@@ -135,7 +109,7 @@ const GROUP_GUIDANCE: Record<GuidanceGroup, { skill: string; lines: readonly str
   reaper: {
     skill: "live REAPER inline Lua bridge",
     lines: [
-      "Use `reaper_ping` and `reaper_lua` (load `reaper` to discover their schemas if needed); these tools talk to the live REAPER instance on mac-mini-16.",
+      "`reaper_ping` and `reaper_lua` talk to the live REAPER instance on mac-mini-16.",
       "Use `reaper_lua` for live-session inspection or edits by sending inline Lua only. Do not save temporary task scripts for REAPER work.",
       "For edits, write any desired `reaper.Undo_BeginBlock()` / `reaper.Undo_EndBlock()` directly in the Lua snippet; the bridge intentionally has no hardcoded action wrappers.",
       "Return JSON-safe Lua tables from `reaper_lua` so results are easy to inspect.",
@@ -144,26 +118,6 @@ const GROUP_GUIDANCE: Record<GuidanceGroup, { skill: string; lines: readonly str
       "If a REAPER API call returns an unexpected value/type, stop immediately and look up the API before retrying. Do not make a second guessed attempt.",
       "Capture all return values for REAPER API functions unless the signature has been verified; many return multiple values. Use `reaper.APIExists(\"FunctionName\")` for common availability checks.",
       "Official ReaScript API reference: https://www.reaper.fm/sdk/reascript/reascripthelp.html",
-    ],
-  },
-  apple_notes: {
-    skill: "Apple Notes",
-    lines: [
-      "For Apple Notes requests, use the exact `apple_notes_*` tool; discover unfamiliar schemas with `load_tools({ groups: [\"apple_notes\"] })`; do not use SQLite, Shortcuts, JXA, shell scripts, or guessed Notes commands.",
-      "The tools use macOS Notes automation with iCloud → Notes as the write default. Search/read may omit `folder` to scan non-deleted iCloud folders.",
-      "Only claim an operation succeeded when the tool returns status:succeeded (and a note id for mutations). FAILED, isError, empty output, or 'no result' NEVER mean success. A permission/readiness failure needs the user's approval on the Mac desktop; do not keep retrying or claim completion. An unconfirmed mutation may have happened: read/search to verify before attempting it again.",
-      "Use `apple_notes_read` before updating or deleting when the note id is unknown. Prefer stable note ids over title fallbacks; ambiguous titles fail safely.",
-      "`apple_notes_update` requires an explicit `mode`: `replace` preserves the title and replaces the body; `append` adds plaintext after the current note.",
-      "`apple_notes_delete` moves the note to Recently Deleted. It requires confirmation, and UI-capable sessions show an additional confirmation dialog.",
-    ],
-  },
-  maps: {
-    skill: "Google Maps",
-    lines: [
-      "Use `maps` for Google Maps/location questions. It has exactly one parameter: query.",
-      "Pass the natural-language request unchanged when possible; the tool chooses place search, geocoding, or Routes API.",
-      "Ambiguous local searches (e.g. 'coffee near me') use configured context; default Pickering, Ontario, Canada.",
-      "Do not pass API keys or hidden location details in query. If configuration is missing, tell sir to set GOOGLE_MAPS_API_KEY in .env.",
     ],
   },
   browser: {
@@ -180,41 +134,31 @@ const GROUP_GUIDANCE: Record<GuidanceGroup, { skill: string; lines: readonly str
   },
 };
 
-const GroupName = Type.String();
+const GROUP_NAMES = Object.keys(TOOL_GROUPS) as ToolGroup[];
+const GROUP_OF_TOOL = new Map<string, ToolGroup>(
+  GROUP_NAMES.flatMap((group) => TOOL_GROUPS[group].map((tool) => [tool, group] as [string, ToolGroup])),
+);
+const LOADABLE_GROUPS_TEXT = `${GROUP_NAMES.map((name) => `${name}=${GROUP_SUMMARIES[name]}`).join("; ")}; all=all loadable groups`;
 
-let loadedGroups = new Set<ConcreteToolGroup>();
+const loadedGroups = new Set<ToolGroup>();
 
-function unique(names: Iterable<string>): string[] {
-  return [...new Set(names)];
+function unique<T>(values: Iterable<T>): T[] {
+  return [...new Set(values)];
 }
 
-function canonicalGroup(group: ToolGroup): ConcreteToolGroup | undefined {
-  if (group === "all") return undefined;
-  return GROUP_NAMES.includes(group as ConcreteToolGroup) ? (group as ConcreteToolGroup) : undefined;
+function isGroupName(value: string): value is ToolGroup {
+  return GROUP_NAMES.includes(value as ToolGroup);
 }
 
-function isToolGroupName(value: string): value is ToolGroup {
-  return value === "all" || GROUP_NAMES.includes(value as ConcreteToolGroup);
-}
-
-function expandGroups(groups: readonly ToolGroup[]): ConcreteToolGroup[] {
-  if (groups.includes("all")) return [...GROUP_NAMES];
-  return unique(groups.map(canonicalGroup).filter((group): group is ConcreteToolGroup => Boolean(group))) as ConcreteToolGroup[];
-}
-
-function desiredToolsFor(groups: readonly ConcreteToolGroup[] = []): string[] {
-  return unique([
-    ...ALWAYS_ON_TOOLS,
-    ...groups.flatMap((group) => TOOL_GROUPS[group]),
-  ]);
-}
-
-function existingToolNames(pi: ExtensionAPI): Set<string> {
-  return new Set(pi.getAllTools().map((tool) => tool.name));
+function parseGroups(values: readonly string[]): { groups: ToolGroup[]; invalid: string[] } {
+  const requested = values.map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const invalid = requested.filter((value) => value !== "all" && !isGroupName(value));
+  const groups = requested.includes("all") ? [...GROUP_NAMES] : unique(requested.filter(isGroupName));
+  return { groups, invalid };
 }
 
 function selectAvailableTools(pi: ExtensionAPI, names: readonly string[]): string[] {
-  const available = existingToolNames(pi);
+  const available = new Set(pi.getAllTools().map((tool) => tool.name));
   return unique(names).filter((name) => available.has(name));
 }
 
@@ -227,149 +171,82 @@ function applyBaselineToolSet(pi: ExtensionAPI): string[] {
   return selected;
 }
 
-function loadedGroupsArray(): ConcreteToolGroup[] {
+function loadedGroupsArray(): ToolGroup[] {
   return GROUP_NAMES.filter((group) => loadedGroups.has(group));
 }
 
-function mergeLoadedGroups(groups: readonly ConcreteToolGroup[]): ConcreteToolGroup[] {
+function activateToolGroups(pi: ExtensionAPI, groups: readonly ToolGroup[]) {
   for (const group of groups) loadedGroups.add(group);
-  return loadedGroupsArray();
-}
-
-function resetLoadedGroups(): void {
-  loadedGroups.clear();
-}
-
-function loadedTools(pi: ExtensionAPI): string[] {
-  return selectAvailableTools(pi, unique([
-    ...desiredToolsFor(loadedGroupsArray()),
-    ...pi.getActiveTools().filter((name) => name === "codemode"),
-  ]));
-}
-
-function activateToolGroups(pi: ExtensionAPI, groups: readonly ConcreteToolGroup[]) {
-  const allLoadedGroups = mergeLoadedGroups(groups);
-  const requestedToolNames = unique(groups.flatMap((group) => TOOL_GROUPS[group]));
+  const requestedToolNames = unique(groups.flatMap((group) => TOOL_GROUPS[group] as readonly string[]));
   const unlockedToolNames = selectAvailableTools(pi, requestedToolNames);
   const missingToolNames = requestedToolNames.filter((name) => !unlockedToolNames.includes(name));
   const activeBefore = pi.getActiveTools();
   const addedToolNames = unlockedToolNames.filter((name) => !activeBefore.includes(name));
-  const activeTools = selectAvailableTools(pi, unique([...activeBefore, ...addedToolNames]));
+  const activeTools = selectAvailableTools(pi, [...activeBefore, ...addedToolNames]);
 
   // Keep activation purely additive. Pi records addedToolNames on the load_tools
   // result and uses native deferred definitions on capable providers.
   pi.setActiveTools(activeTools);
 
-  return {
-    allLoadedGroups,
-    requestedToolNames,
-    unlockedToolNames,
-    missingToolNames,
-    addedToolNames,
-    activeTools,
-  };
+  return { allLoadedGroups: loadedGroupsArray(), requestedToolNames, unlockedToolNames, missingToolNames, addedToolNames, activeTools };
 }
 
-function summarizeGroups(groups: readonly ConcreteToolGroup[]): string {
+function summarizeGroups(groups: readonly ToolGroup[]): string {
   if (groups.length === 0) return "baseline";
   return groups.map((group) => `${group} (${TOOL_GROUPS[group].join(", ")})`).join("; ");
 }
 
-function isAlwaysOnToolName(toolName: string): boolean {
-  return (ALWAYS_ON_TOOLS as readonly string[]).includes(toolName);
-}
-
-function groupsForToolName(toolName: string): ConcreteToolGroup[] {
-  return GROUP_NAMES.filter((group) => TOOL_GROUPS[group].includes(toolName));
-}
-
-function buildGuidanceSection(groups: readonly GuidanceGroup[], heading = "JARVIS unlocked-tool guidance"): string {
+function buildGuidanceSection(groups: readonly ToolGroup[]): string {
   if (groups.length === 0) return "";
-  const sections = groups.map((group) => {
-    const guidance = GROUP_GUIDANCE[group];
-    const label = `${group} group`;
-    return [`### ${label} — ${guidance.skill} playbook`, ...guidance.lines.map((line) => `- ${line}`)].join("\n");
-  });
   return [
-    `## ${heading}`,
-    "Use listed tools directly; do not guess external command names.",
-    "If an unlocked tool is missing from callable schema, report schema refresh failure.",
-    ...sections,
+    "## JARVIS loaded-tool guidance",
+    ...groups.map((group) => {
+      const guidance = GROUP_GUIDANCE[group];
+      return [`### ${group} group — ${guidance.skill} playbook`, ...guidance.lines.map((line) => `- ${line}`)].join("\n");
+    }),
   ].join("\n");
 }
 
 export default function lazyTools(pi: ExtensionAPI) {
-  // Feature-detect so stock Pi still works with explicit loading. Hidden execution
-  // is opt-in, not a fallback for every inactive/disabled registered tool.
-  const lazyAPI = pi as ExtensionAPI & { setLazyTools?: (names: string[]) => void };
-  const autoLoadEnabled = typeof lazyAPI.setLazyTools === "function" && process.env.JARVIS_PI_LAZY_AUTOCALL !== "0";
-  function configureLazyExecution() {
-    lazyAPI.setLazyTools?.(autoLoadEnabled
-      ? selectAvailableTools(pi, GROUP_NAMES.flatMap((group) => TOOL_GROUPS[group]))
-      : []);
-  }
-
   pi.registerTool({
     name: "load_tools",
     label: "Load Tools",
-    description: LOAD_TOOLS_DESCRIPTION,
-    promptSnippet: LOAD_TOOLS_PROMPT_SNIPPET,
+    description: `Activate optional tools for this session by exact group name: ${LOADABLE_GROUPS_TEXT}.`,
+    promptSnippet: "Activate optional tool groups; see its schema for group names.",
     promptGuidelines: [
-      "Load groups before use: REAPER => `reaper`, then `reaper_lua` (inline Lua only); GitHub/gh => `github`, then `github_cli` (never bash gh); Apple Notes => `apple_notes`, then exact `apple_notes_*` tools; Google => `google`; Maps/places/directions => `maps`. Local git => bash. Home controls/security/status/sensors/door protocols, including explanations => immediately load `operation_jarvis`; prefer its tools for routine device operations. Owner-requested standalone CLI diagnosis/commissioning is allowed with existing confirmation, identity, locking, privacy and unknown-write safeguards intact; the D235 quick-response upload guard is owner-removed, so a new add may proceed after an unknown outcome. Files/shell/SSH/web remain allowed for JARVIS integration diagnosis/maintenance. Never bypass safety gates or claim actions without tool results.",
-      "Scheduled-job existence/list/check => load `cron`, call `jarvis_cron` first; no file search or OS crontab unless explicitly OS cron/launchd.",
-      "Keep pi-web-access descriptions/parameters/defaults stock. Load `browser` without asking for open/use/check, rendered/interactive/logged-in/JS/forms/uploads/downloads/screenshots/web-apps; ask before private/account/purchase/destructive/submit.",
-      "Use returned schemas/playbooks, not guessed shell substitutes or unavailable/excluded tools. Auto-loading, when supported, retains safety checks and executes calls once.",
+      "Load a group with load_tools only to call its tools: live REAPER session => `reaper`; GitHub-hosted PRs/issues/releases/repo settings/API => `github` (never bash gh); Google Workspace => `google`; scheduled Pi/JARVIS jobs => `cron` (call `jarvis_cron` before any file search; OS crontab/launchd only when explicitly asked); operating, checking or explaining household devices, security sensors or door protocols => `operation_jarvis`. Commit/push and other local git stay in bash. Debugging or editing JARVIS code and services needs no group.",
+      "Load `browser` without asking for open/use/check, rendered/interactive/logged-in/JS/forms/uploads/downloads/screenshots/web-apps; ask before private/account/purchase/destructive/submit.",
+      "After load_tools, follow the returned playbook and schemas. Never substitute guessed shell commands or unavailable tools, bypass safety gates or claim actions without tool results.",
       "Codemode: load groups before scripting; use tools.*, return/text(). After one failed correction, use direct tools; check completed actions before retrying.",
     ],
     parameters: Type.Object({
-      groups: Type.Array(GroupName, {
+      groups: Type.Array(Type.String(), {
         minItems: 1,
         description: "Group names from the tool description; no aliases.",
       }),
     }),
     executionMode: "sequential",
     async execute(_toolCallId, params) {
-      const requestedGroups = Array.isArray(params.groups)
-        ? (params.groups as unknown[]).map((group) => String(group).trim().toLowerCase()).filter(Boolean)
-        : [];
-      const invalidGroups = requestedGroups.filter((group) => !isToolGroupName(group));
-      if (invalidGroups.length > 0) {
-        const validGroupNames = [...GROUP_NAMES, "all"].join(", ");
+      const { groups, invalid } = parseGroups(Array.isArray(params.groups) ? params.groups.map(String) : []);
+      if (invalid.length > 0) {
+        const validGroups = [...GROUP_NAMES, "all"].join(", ");
         return {
-          content: [
-            {
-              type: "text",
-              text: `Invalid tool group(s): ${invalidGroups.join(", ")}. Valid groups: ${validGroupNames}. No aliases are supported.`,
-            },
-          ],
-          details: {
-            invalidGroups,
-            validGroups: validGroupNames,
-          },
+          content: [{ type: "text", text: `Invalid tool group(s): ${invalid.join(", ")}. Valid groups: ${validGroups}. No aliases are supported.` }],
+          details: { invalidGroups: invalid, validGroups },
         };
       }
-      const groups = requestedGroups as ToolGroup[];
-      const expandedGroups = expandGroups(groups);
-      const activation = activateToolGroups(pi, expandedGroups);
-      const guidance = buildGuidanceSection(expandedGroups, "JARVIS loaded-tool guidance");
+      const activation = activateToolGroups(pi, groups);
+      const guidance = buildGuidanceSection(groups);
+      const text = [
+        `Loaded ${summarizeGroups(groups)}.${activation.addedToolNames.length === 0 ? " These tools were already active." : ""}`,
+        activation.missingToolNames.length > 0 ? `Not registered in this session: ${activation.missingToolNames.join(", ")}.` : undefined,
+        "Call the tools directly. If a listed tool is not callable, report that instead of substituting shell commands.",
+        guidance,
+      ].filter(Boolean).join("\n\n");
       return {
-        content: [
-          {
-            type: "text",
-            text: [
-              `Loaded: ${summarizeGroups(expandedGroups)}.`,
-              `Unlocked tools: ${activation.unlockedToolNames.length > 0 ? activation.unlockedToolNames.join(", ") : "(none)"}.`,
-              activation.addedToolNames.length > 0 ? `Newly activated schemas: ${activation.addedToolNames.join(", ")}.` : "All available tools in the requested groups were already active.",
-              activation.missingToolNames.length > 0 ? `Unavailable requested/context-specific tools: ${activation.missingToolNames.join(", ")}. Use only the unlocked tools above unless a later session registers the missing tool.` : undefined,
-              "Use unlocked tools directly on the next step and later turns. Pi anchors newly activated schemas at this tool result on providers with native deferred loading. Optional schemas reset when the Pi session restarts or when /reset-tools is used.",
-              guidance || undefined,
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
-          },
-        ],
+        content: [{ type: "text", text }],
         details: {
-          groups: expandedGroups,
+          groups,
           loadedGroups: activation.allLoadedGroups,
           requestedToolNames: activation.requestedToolNames,
           unlockedToolNames: activation.unlockedToolNames,
@@ -383,55 +260,25 @@ export default function lazyTools(pi: ExtensionAPI) {
   });
 
   pi.on("session_start", () => {
-    resetLoadedGroups();
+    loadedGroups.clear();
     applyBaselineToolSet(pi);
-    configureLazyExecution();
   });
 
+  // A lazy tool recalled from earlier context must be loaded again before use.
   pi.on("tool_call", (event) => {
-    const removedMapsToolName = ["google", "maps"].join("_");
-    if (event.toolName === removedMapsToolName) {
-      return {
-        block: true,
-        reason: "This removed location-grounding tool is disabled in this JARVIS Pi configuration. Use web_search/fetch_content with official sources, or a browser/manual route link when needed.",
-      };
-    }
-
-    if (isAlwaysOnToolName(event.toolName)) return;
-    const groups = groupsForToolName(event.toolName);
-    if (groups.length === 0 || (groups.some((group) => loadedGroups.has(group)) && pi.getActiveTools().includes(event.toolName))) return;
-    if (!autoLoadEnabled) {
-      return {
-        block: true,
-        reason: `${event.toolName} is hidden until one of its optional groups is loaded. Call load_tools({ groups: ["${groups[0]}"] }) first, then retry with the exact unlocked tool. Valid group(s): ${groups.map((group) => `"${group}"`).join(", ")}.`,
-      };
-    }
-    if (!existingToolNames(pi).has(event.toolName)) {
-      return { block: true, reason: `${event.toolName} is not registered or is excluded in this session.` };
-    }
-    // Pi resolves the allowlisted wrapped tool and validates arguments before this
-    // hook. Activation remains additive; Pi anchors the preflight additions and
-    // this guidance on the original call's result, even if a later guard blocks it.
-    const group = groups[0];
-    const activation = activateToolGroups(pi, [group]);
+    const group = GROUP_OF_TOOL.get(event.toolName);
+    if (!group || (loadedGroups.has(group) && pi.getActiveTools().includes(event.toolName))) return;
     return {
-      toolResultContent: [{
-        type: "text" as const,
-        text: [
-          `Auto-loaded: ${summarizeGroups([group])}.`,
-          `Newly activated schemas: ${activation.addedToolNames.join(", ") || "(none)"}.`,
-          buildGuidanceSection([group], "JARVIS auto-loaded-tool guidance"),
-        ].join("\n\n"),
-      }],
+      block: true,
+      reason: `${event.toolName} is not loaded. Call load_tools({ groups: ["${group}"] }) first, then retry.`,
     };
   });
 
   pi.registerCommand("lazy-tools", {
     description: "Show lazy tool groups, loaded groups, and the active tool set.",
     handler: async (_args, ctx) => {
-      const activeTools = pi.getActiveTools();
       ctx.ui.notify(
-        `Lazy tool groups: ${LOADABLE_GROUPS_TEXT}\nDirect-call auto-loading: ${autoLoadEnabled ? "enabled" : "unavailable or disabled; use load_tools"}\nLoaded groups: ${summarizeGroups(loadedGroupsArray())}\nLoaded tools: ${loadedTools(pi).join(", ")}\nActive tools: ${activeTools.join(", ")}`,
+        `Lazy tool groups: ${LOADABLE_GROUPS_TEXT}\nLoaded groups: ${summarizeGroups(loadedGroupsArray())}\nActive tools: ${pi.getActiveTools().join(", ")}`,
         "info",
       );
     },
@@ -440,29 +287,21 @@ export default function lazyTools(pi: ExtensionAPI) {
   pi.registerCommand("load-tools", {
     description: `Load lazy tool groups for this Pi session: /load-tools ${GROUP_NAMES.join(",")},all`,
     handler: async (args, ctx) => {
-      const requested = args
-        .split(/[\s,]+/)
-        .map((part) => part.trim().toLowerCase())
-        .filter(Boolean);
-      const invalid = requested.filter((group) => !isToolGroupName(group));
-      const valid = requested.filter(isToolGroupName);
-      if (invalid.length > 0 || valid.length === 0) {
-        ctx.ui.notify(`Usage: /load-tools <group>[,<group>...]\nCanonical groups: ${LOADABLE_GROUPS_TEXT}.\nAlways-on baseline: ${BASELINE_TOOLS_TEXT}.\n${invalid.length > 0 ? `Invalid group(s): ${invalid.join(", ")}. No aliases are supported.` : ""}`, "warning");
+      const { groups, invalid } = parseGroups(args.split(/[\s,]+/));
+      if (invalid.length > 0 || groups.length === 0) {
+        ctx.ui.notify(`Usage: /load-tools <group>[,<group>...]\nGroups: ${LOADABLE_GROUPS_TEXT}.${invalid.length > 0 ? `\nInvalid group(s): ${invalid.join(", ")}. No aliases are supported.` : ""}`, "warning");
         return;
       }
-      const expandedGroups = expandGroups(valid);
-      const activation = activateToolGroups(pi, expandedGroups);
-      const guidance = buildGuidanceSection(expandedGroups, "JARVIS loaded-tool guidance");
-      if (guidance) {
-        pi.sendMessage({
-          customType: "jarvis-loaded-tool-guidance",
-          content: guidance,
-          display: false,
-          details: { groups: expandedGroups },
-        }, { deliverAs: "nextTurn" });
-      }
+      const activation = activateToolGroups(pi, groups);
+      // A slash command has no tool result to carry the playbook; queue it instead.
+      pi.sendMessage({
+        customType: "jarvis-loaded-tool-guidance",
+        content: buildGuidanceSection(groups),
+        display: false,
+        details: { groups },
+      }, { deliverAs: "nextTurn" });
       ctx.ui.notify(
-        `Loaded groups for this Pi session: ${summarizeGroups(activation.allLoadedGroups)}\nNewly active tools: ${activation.addedToolNames.join(", ") || "(none)"}\nActive tools: ${activation.activeTools.join(", ")}\nThe group playbook is queued for the next user turn. Note: slash-command activation has no tool-result anchor and may refresh the provider cache once; model-called load_tools uses native deferred loading where supported.`,
+        `Loaded groups: ${summarizeGroups(activation.allLoadedGroups)}\nNewly active tools: ${activation.addedToolNames.join(", ") || "(none)"}\nThe playbook is queued for the next turn. Slash-command loading may refresh the provider cache once.`,
         "info",
       );
     },
@@ -471,9 +310,8 @@ export default function lazyTools(pi: ExtensionAPI) {
   pi.registerCommand("reset-tools", {
     description: "Reset active tools to the JARVIS lazy-tools baseline.",
     handler: async (_args, ctx) => {
-      resetLoadedGroups();
+      loadedGroups.clear();
       const selected = applyBaselineToolSet(pi);
-      configureLazyExecution();
       ctx.ui.notify(`Reset active tools: ${selected.join(", ")}`, "info");
     },
   });

@@ -146,8 +146,7 @@ export default function registerMemory(pi: ExtensionAPI) {
   pi.registerTool({
     name: "memory",
     label: "Memory",
-    description:
-      "Single action-dispatched project-local durable memory tool: search/remember/update/forget/list/status. Never store secrets or sensitive personal data.",
+    description: "Durable project memory: search/remember/update/forget/list/status. Never store secrets or sensitive personal data.",
     parameters: Type.Object({
       action: StringEnum(ACTIONS, { description: "Operation." }),
       query: Type.Optional(Type.String({ description: "Search query." })),

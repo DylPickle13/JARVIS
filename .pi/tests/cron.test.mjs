@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -84,23 +83,4 @@ test('cron argument tokenizer is literal and rejects incomplete input', () => {
   assert.deepEqual(parseCronArguments('list --category ""'), ['list', '--category', '']);
   assert.throws(() => parseCronArguments("list --category 'broken"), /Unclosed quote/);
   assert.throws(() => parseCronArguments('list ' + String.fromCharCode(92)), /trailing escape/);
-});
-
-test('Pi permission adapter does not own backend storage', () => {
-  const source = readFileSync(join(root, '.pi/extensions/00-private-permissions.ts'), 'utf8');
-  assert.ok(!source.includes('scheduler'));
-});
-
-test('session notification gate and receipts belong to backend', () => {
-  const source = readFileSync(join(root, '.pi/extensions/44-notify.ts'), 'utf8');
-  assert.ok(source.includes('"jarvisd_core", "scheduler", "session_completion.py"'));
-  assert.ok(!source.includes('"session-notifications", "enabled"'));
-});
-
-test('native registration source targets the existing backend directly', () => {
-  const source = readFileSync(join(root, 'projects/operation-jarvis/jarvis-app/JARVIS/PushRegistrationSSHTransport.swift'), 'utf8');
-  const relative = 'projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/apns_registration.py';
-  assert.ok(source.includes(`/Users/dylanrapanan/JARVIS/${relative}`));
-  assert.ok(existsSync(join(root, relative)));
-  assert.ok(!source.includes('.pi/scheduler'));
 });

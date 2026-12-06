@@ -121,7 +121,7 @@ export function createNotifyTool(dispatch: Dispatch = dispatchNotification) {
     promptSnippet: "Send sir a JARVIS push.",
     promptGuidelines: [
       "Notify for meaningful completions, blockers needing sir's input, or important updates—not every turn. Honour explicit completion-alert requests after verification.",
-      "Lock Screen: short, non-sensitive text; no credentials, private paths, raw prompts or conversation excerpts. Sanitization/truncation may use a generic preview.",
+      "Lock Screen: short, non-sensitive; no credentials/private paths/raw prompts/conversation excerpts. Sanitization/truncation may use a generic preview.",
       "accepted=Apple acceptance, not confirmed delivery/read; disabled/unavailable=no confirmed send; partial/ambiguous=stop, never auto-resend. No watchers, reminders or scheduling.",
     ],
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
