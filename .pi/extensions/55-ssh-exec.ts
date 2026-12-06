@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { spawn } from "node:child_process";
-import { join, posix as pathPosix } from "node:path";
+import { join } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -10,6 +11,8 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 
 import { createHeadlessTerminal, spawnSshPty, terminalScreen, type IPty, type Terminal } from "./lib/ssh-pty";
+import { resolveRemoteCwd } from "./lib/ssh-remote-path";
+import { formatBytes, stripTerminalOutput, tailForModel } from "./lib/text";
 
 type SshAction = "exec" | "start" | "input" | "read" | "resize" | "signal" | "close" | "list";
 
@@ -63,6 +66,7 @@ type InteractiveSession = {
   lastActivityAt: number;
   output: string;
   pendingOutput: string;
+  pendingDropped: boolean;
   outputBytes: number;
   outputTruncated: boolean;
   exited: boolean;
@@ -101,8 +105,8 @@ const SESSION_KEY_MAP: Record<string, string> = {
 const INTERACTIVE_SESSIONS = new Map<string, InteractiveSession>();
 
 const DEFAULT_IDENTITY_FILE = process.env.JARVIS_SSH_IDENTITY_FILE || join(homedir(), ".ssh", "id_ed25519");
+// Empty unless the owner sets it: the model must name a host on every call.
 const DEFAULT_HOST_ALIAS = (process.env.JARVIS_SSH_DEFAULT_HOST || "").trim();
-const DEFAULT_TIMEOUT_SECONDS: number | undefined = undefined;
 const DEFAULT_HOST_CONFIG_PATH = join(process.cwd(), ".pi", "ssh-hosts.json");
 const HOST_CONFIG_PATH = (process.env.JARVIS_SSH_HOSTS_CONFIG || DEFAULT_HOST_CONFIG_PATH).trim();
 
@@ -269,10 +273,8 @@ function aliasDescription(byAlias: Map<string, HostConfig>): string {
   return byAlias.size ? [...byAlias.keys()].sort().join(", ") : "none configured";
 }
 
-const HOST_ALIASES = [...hostRegistry.byAlias.keys()].sort();
-const EFFECTIVE_DEFAULT_HOST_ALIAS = DEFAULT_HOST_ALIAS;
-const HOST_ALIASES_DESCRIPTION = HOST_ALIASES.length ? HOST_ALIASES.join(", ") : "none configured";
-const DEFAULT_HOST_DESCRIPTION = EFFECTIVE_DEFAULT_HOST_ALIAS || "host required";
+const HOST_ALIASES_DESCRIPTION = aliasDescription(hostRegistry.byAlias);
+const DEFAULT_HOST_DESCRIPTION = DEFAULT_HOST_ALIAS || "host required";
 
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
@@ -305,54 +307,18 @@ function optionalPositiveInteger(value: unknown): number | undefined {
   return rounded;
 }
 
-function expandRemotePath(path: string, homeDir: string): string {
-  if (path === "~" || path === "$HOME") return homeDir;
-  if (path.startsWith("~/")) return `${homeDir}/${path.slice(2)}`;
-  if (path.startsWith("$HOME/")) return `${homeDir}/${path.slice(6)}`;
-  // Windows-style drive-letter paths pass through unchanged
-  if (/^[A-Za-z]:\\/.test(path)) return path;
-  return path;
-}
-
-function normalizeRemotePath(path: string, user: string, homeDir: string): string {
-  const cleaned = cleanSingleLine(path);
-  if (!cleaned) throw new Error("cwd is empty");
-  if (/[\u0000-\u001F\u007F]/.test(cleaned)) throw new Error("cwd contains unsupported control characters");
-  const expanded = expandRemotePath(cleaned, homeDir);
-  // Allow Unix absolute paths or Windows drive-letter paths
-  if (!expanded.startsWith("/") && !/^[A-Za-z]:\\/.test(expanded)) {
-    throw new Error("cwd must be absolute or start with ~/ or $HOME/");
-  }
-  // Normalize Unix paths; pass Windows paths through as-is
-  if (expanded.startsWith("/")) return pathPosix.normalize(expanded);
-  return expanded;
-}
-
-function isPathWithin(path: string, prefix: string): boolean {
-  return path === prefix || path.startsWith(`${prefix}/`);
-}
-
 function resolveHost(aliasValue: unknown): { alias: string; config: HostConfig } {
   const { byAlias } = currentHosts();
   if (!byAlias.size) {
     throw new Error(`No SSH hosts are configured. Set JARVIS_SSH_HOSTS_CONFIG to a local JSON host config file or provide JARVIS_SSH_HOST/JARVIS_SSH_USER locally.`);
   }
-  const alias = (cleanSingleLine(aliasValue) || EFFECTIVE_DEFAULT_HOST_ALIAS).toLowerCase();
+  const alias = (cleanSingleLine(aliasValue) || DEFAULT_HOST_ALIAS).toLowerCase();
   if (!alias) throw new Error(`SSH host is required. Allowed aliases: ${aliasDescription(byAlias)}`);
   const config = byAlias.get(alias);
   if (!config) {
     throw new Error(`Unsupported SSH host alias: ${alias}. Allowed aliases: ${aliasDescription(byAlias)}`);
   }
   return { alias, config };
-}
-
-function resolveCwd(config: HostConfig, rawCwd: unknown): string {
-  const cwd = normalizeRemotePath(cleanSingleLine(rawCwd) || config.defaultCwd, config.user, config.homeDir);
-  const allowedPrefixes = config.allowedCwdPrefixes.map((prefix) => normalizeRemotePath(prefix, config.user, config.homeDir));
-  if (!allowedPrefixes.some((prefix) => isPathWithin(cwd, prefix))) {
-    throw new Error(`cwd ${cwd} is outside the allowed SSH workspace for this host. Allowed prefixes: ${allowedPrefixes.join(", ")}`);
-  }
-  return cwd;
 }
 
 function formatSshOutput(stdout: string, stderr: string, metadata: string): string {
@@ -398,11 +364,21 @@ function previewOutput(text: string, maxLines = 8, maxChars = 1200): string {
   return preview.length > maxChars ? `${preview.slice(0, maxChars)}…` : preview;
 }
 
+// Output that reaches the model is tail-bounded like Pi's bash tool; the whole
+// output is kept in a private temp file so nothing is lost.
+async function boundForModel(text: string): Promise<{ text: string; truncated: boolean; fullOutputPath?: string }> {
+  const tail = tailForModel(text);
+  if (!tail.truncated) return { text, truncated: false };
+  const fullOutputPath = join(await mkdtemp(join(tmpdir(), "pi-ssh-")), "output.log");
+  await writeFile(fullOutputPath, text, { encoding: "utf8", mode: 0o600 });
+  const notice = `[ssh output truncated: showing the last ${tail.keptLines} of ${tail.totalLines} lines (${formatBytes(tail.keptBytes)} of ${formatBytes(tail.totalBytes)}). Full output saved locally: ${fullOutputPath}]`;
+  return { text: `${tail.text}\n\n${notice}`, truncated: true, fullOutputPath };
+}
+
 function buildRemoteScript(cwd: string, command: string, shellType: string): string {
   if (shellType === "windows-cmd") {
-    const winCwd = cwd.startsWith("/") ? cwd.replace(/^\//, "").replace(/\//g, "\\") : cwd;
-    const safeCwd = winCwd.replace(/"/g, '\"');
-    return `cd /d \"${safeCwd}\" || exit /b 1 & ${command}`;
+    // resolveRemoteCwd has already rejected double quotes in cwd.
+    return `cd /d "${cwd}" || exit /b 1 & ${command}`;
   }
   // posix (bash/sh): cd || exit $?
   return [`cd ${shellQuote(cwd)} || exit $?`, command].join("\n");
@@ -447,16 +423,6 @@ function keepUtf8Tail(value: string, maxBytes: number): { text: string; truncate
   };
 }
 
-function stripTerminalOutput(value: string): string {
-  return value
-    .replace(/\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g, "")
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\u001b[()][0-2A-Z]/g, "")
-    .replace(/\r/g, "")
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
-    .trimEnd();
-}
-
 function touchInteractiveSession(session: InteractiveSession): void {
   session.lastActivityAt = Date.now();
   if (session.idleTimer) clearTimeout(session.idleTimer);
@@ -480,6 +446,7 @@ function appendInteractiveOutput(session: InteractiveSession, data: string): voi
   const pending = keepUtf8Tail(`${session.pendingOutput}${data}`, maxBytes);
   session.output = output.text;
   session.pendingOutput = pending.text;
+  session.pendingDropped ||= pending.truncated;
   session.outputTruncated ||= output.truncated || pending.truncated;
 }
 
@@ -524,13 +491,40 @@ function sessionSummary(session: InteractiveSession): Record<string, unknown> {
   };
 }
 
+const NO_NEW_OUTPUT = "(no new output)";
+
+type TerminalRead = { alternateScreen: boolean; screen: string; cols: number; rows: number; transcript: string; dropped: boolean };
+
+/**
+ * What a `read` shows the model. Full-screen programs (vim, top, less) repaint
+ * the alternate buffer, so the rendered screen is the truth. Everything else is
+ * a stream: return the output since the last read, because the screen only
+ * holds the final rows and anything that scrolled past would otherwise be lost.
+ */
+export function describeTerminalRead(read: TerminalRead): string {
+  const screenBlock = `--- terminal screen (${read.cols}x${read.rows}) ---\n${read.screen}`;
+  if (read.alternateScreen) return read.screen ? screenBlock : NO_NEW_OUTPUT;
+  if (!read.transcript) return read.screen ? `${NO_NEW_OUTPUT}\n\n${screenBlock}` : NO_NEW_OUTPUT;
+  const tail = tailForModel(read.transcript);
+  const dropped = read.dropped || tail.truncated;
+  return dropped ? `[earlier output dropped; showing the most recent ${formatBytes(tail.keptBytes)}]\n${tail.text}` : tail.text;
+}
+
 function sessionOutput(session: InteractiveSession, consume: boolean): string {
   const raw = consume ? session.pendingOutput : session.output;
-  if (consume) session.pendingOutput = "";
-  const screen = terminalScreen(session.terminal);
-  const transcript = stripTerminalOutput(raw);
-  if (screen) return `--- terminal screen (${session.terminal.cols}x${session.terminal.rows}) ---\n${screen}`;
-  return transcript || "(no new output)";
+  const dropped = consume ? session.pendingDropped : session.outputTruncated;
+  if (consume) {
+    session.pendingOutput = "";
+    session.pendingDropped = false;
+  }
+  return describeTerminalRead({
+    alternateScreen: session.terminal.buffer.active.type === "alternate",
+    screen: terminalScreen(session.terminal),
+    cols: session.terminal.cols,
+    rows: session.terminal.rows,
+    transcript: stripTerminalOutput(raw),
+    dropped,
+  });
 }
 
 function sessionStatusText(session: InteractiveSession, output: string): string {
@@ -614,6 +608,7 @@ function startInteractiveSession(
     lastActivityAt: now,
     output: "",
     pendingOutput: "",
+    pendingDropped: false,
     outputBytes: 0,
     outputTruncated: false,
     exited: false,
@@ -773,8 +768,8 @@ async function executeAttachedSsh(
   });
 }
 
-async function executeSsh(
-  pi: ExtensionAPI,
+export async function executeSsh(
+  pi: Pick<ExtensionAPI, "exec">,
   rawParams: SshParams,
   signal?: AbortSignal,
   onUpdate?: (partial: any) => void,
@@ -787,9 +782,9 @@ async function executeSsh(
   if (action !== "exec" && action !== "start") throw new Error(`Unsupported SSH action: ${action}`);
 
   const { alias, config } = resolveHost(rawParams.host);
-  const cwd = resolveCwd(config, rawParams.cwd);
+  const cwd = resolveRemoteCwd(config, rawParams.cwd);
   const command = cleanCommand(rawParams.command);
-  const timeoutSeconds = optionalPositiveInteger(rawParams.timeoutSeconds) ?? DEFAULT_TIMEOUT_SECONDS;
+  const timeoutSeconds = optionalPositiveInteger(rawParams.timeoutSeconds);
   const remoteScript = buildRemoteScript(cwd, command, config.shellType);
   const requestPty = action === "start" || rawParams.pty === true;
   const sshArgs = buildSshArgs(config, remoteScript, requestPty);
@@ -828,7 +823,7 @@ async function executeSsh(
         ? `SSH interactive session ${session.id} exited during startup with code ${session.exitCode ?? "unknown"}.`
         : `Started SSH interactive session ${session.id} on ${alias} (${remote}).`,
       !session.exited ? `Use ssh action input/read/resize/signal/close with sessionId ${session.id}.` : undefined,
-      output !== "(no new output)" ? output : undefined,
+      output !== NO_NEW_OUTPUT ? output : undefined,
     ].filter(Boolean).join("\n\n");
     return {
       content: [{ type: "text" as const, text }],
@@ -859,11 +854,10 @@ async function executeSsh(
   const stderr = String(result.stderr ?? "");
   const ok = exitCode === 0 && !killed;
   const metadata = `[ssh host=${alias} remote=${remote} cwd=${cwd} exit=${exitCode ?? "unknown"}${killed ? " killed=true" : ""}]`;
-  const output = formatSshOutput(stdout, stderr, metadata);
-  const outputBytes = Buffer.byteLength(output, "utf8");
+  const output = await boundForModel(formatSshOutput(stdout, stderr, metadata));
 
   return {
-    content: [{ type: "text" as const, text: output }],
+    content: [{ type: "text" as const, text: output.text }],
     details: {
       ok,
       action,
@@ -877,9 +871,8 @@ async function executeSsh(
       killed,
       stdoutBytes: Buffer.byteLength(stdout, "utf8"),
       stderrBytes: Buffer.byteLength(stderr, "utf8"),
-      totalOutputBytes: outputBytes,
-      outputBytes,
-      truncated: false,
+      truncated: output.truncated,
+      fullOutputPath: output.fullOutputPath,
     },
   };
 }
@@ -891,9 +884,9 @@ export default function registerSsh(pi: ExtensionAPI) {
     description: `Run commands or PTY sessions on an explicit trusted remote host. Host required; aliases: ${HOST_ALIASES_DESCRIPTION}.`,
     promptSnippet: "Run commands on an explicit trusted remote SSH host.",
     promptGuidelines: [
-      "Use local coding tools on mac-mini-64; use ssh only for configured remote hosts and always pass host.",
-      "Use exec for captured commands, pty:true for a local TUI, or start/input/read/close for stateful RPC sessions.",
-      "Do not change long-running remote services without sir's explicit request.",
+      "Local coding: mac-mini-64. SSH: configured remote hosts only; always pass host.",
+      "SSH: exec=captured commands; pty:true=local TUI; start/input/read/close=stateful RPC.",
+      "Change long-running remote services only at sir's explicit request.",
     ],
     parameters: Type.Object({
       action: Type.Optional(StringEnum(["exec", "start", "input", "read", "resize", "signal", "close", "list"], { description: "Default exec." })),
@@ -909,7 +902,7 @@ export default function registerSsh(pi: ExtensionAPI) {
       cols: Type.Optional(Type.Number({ description: "PTY size for start/resize (1-1000)." })),
       rows: Type.Optional(Type.Number({ description: "PTY size for start/resize (1-1000)." })),
       signalName: Type.Optional(Type.String({ description: "signal default SIGINT; close default SIGHUP." })),
-      consume: Type.Optional(Type.Boolean({ description: "read: consume pending output (default true)." })),
+      consume: Type.Optional(Type.Boolean({ description: "read: true (default) returns output since the last read; false returns the retained tail." })),
     }),
     async execute(_toolCallId, rawParams, signal, onUpdate, ctx) {
       return executeSsh(pi, rawParams as SshParams, signal, onUpdate, ctx);
