@@ -2,7 +2,6 @@
 // All tab creation/selection uses Chrome extension APIs, NOT foreground APIs.
 import { createRequire } from 'node:module';
 import { syncWindowTabs } from './window-tab-sync.mjs';
-import { patchObservedExecution } from './execution-patch.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 const require=createRequire(import.meta.url);
 const file=require.resolve('playwright-core/lib/coreBundle');
@@ -128,6 +127,8 @@ for (const [oldText,newText] of diagnosticPatches) {
   if (source.split(oldText).length !== 2) throw new Error('Relay diagnostic patch anchor changed');
   source=source.replace(oldText,newText);
 }
-source=patchObservedExecution(source);
+// The execution-observer hooks of the removed recovery journal are no longer
+// applied. A bundle patched before 2026-12 still carries them; they are inert
+// (nothing installs the observer) and disappear on the next clean install.
 writeFileSync(file,source);
-console.log('Pinned background creation/selection and execution observer patches verified.');
+console.log('Pinned background creation/selection patches verified.');

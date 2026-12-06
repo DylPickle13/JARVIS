@@ -1,5 +1,10 @@
 # Browser stall investigation — 2026-10-11
 
+> Historical record. The recovery journal, execution observer and stall fence
+> described below were removed on 2026-10-15 (commit `4ac7400`), and the offline
+> and live reproduction scripts (`test-background-stall*.mjs`) were deleted with
+> the observer in December 2026. They remain in git history before that cleanup.
+
 ## Conclusion
 
 The historical Workday stall's underlying cause is **not verified**. The earlier
@@ -243,7 +248,7 @@ Private reports (not committed):
 - `.pi/runtime/browser-background-stall-tab-switch-20261011/`
 - `.pi/runtime/browser-background-stall-main-tests.log`
 
-The guarded private SDK fixture is `test-background-stall-live.mjs`. It requires
+The guarded private SDK fixture was `test-background-stall-live.mjs` (since removed). It required
 explicit supervised idle maintenance, an unloaded production bridge, a healthy
 journal under its exclusive lock, the existing native automation window and an
 explicit private report path. A failure retains its controller, evidence and tabs;

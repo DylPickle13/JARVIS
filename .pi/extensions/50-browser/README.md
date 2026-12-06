@@ -52,31 +52,11 @@ original workflow fixed: Chrome restarted and Workday restored signed out.
 The owner subsequently requested rollback. Chrome has been relaunched without
 that flag; no persistent launcher was ever changed. Both windows restored with
 prior tab counts. After owner confirmation of the restored automation window on
-Desktop 2, identity rebinding and native reconnection completed. The bridge is
-healthy, verified-only, with all 11 work tabs and no unresolved operations. The
-shared-profile backend, recovery safeguards and deadlines are unchanged. The
+Desktop 2, identity rebinding and native reconnection completed, with all 11
+work tabs. The shared-profile backend and deadlines were unchanged. The
 original stall remains possible; this rollback is not a stall fix.
 See [BACKGROUND-STALL-VERIFICATION.md](BACKGROUND-STALL-VERIFICATION.md) and
 [durable deployment/architecture options](PERMANENT-BACKGROUND-OPTIONS.md).
-
-## Verified recovery — enabled; supervised acceptance complete
-
-Production runs `verified-only` recovery, enabled on 2026-10-09 after sir confirmed
-visual acceptance and authorized exact synthetic-record resolution, fixture cleanup
-and bridge restoration. The bridge is connected/healthy, with no quarantine or
-unresolved evidence. The original automation window/work-tab ID was retained; both
-fault-fixture tabs and the restored-service smoke fixture were cleaned up.
-
-122 offline checks, reliability/full-interaction fixtures, two native reconnects,
-private SDK fault checks and the activated-service interaction smoke passed.
-Foreground/personal window-tab/per-display Space telemetry was unchanged across
-996 samples (800 acceptance + 196 activation). These are sampled observations,
-not an absolute no-switch guarantee or proof of the original wheel-stall cause.
-No failed action was replayed, no journal was cleared and no stock fallback used.
-
-See [VERIFIED-RECOVERY-LIVE.md](VERIFIED-RECOVERY-LIVE.md) and
-[VERIFIED-RECOVERY-CANDIDATE.md](VERIFIED-RECOVERY-CANDIDATE.md). Public tool declarations,
-defaults, installed extension/native helper and stock focus policy are unchanged.
 
 ## Reliability update (deployed; supervised live checks passed)
 
@@ -118,13 +98,8 @@ Local configuration (outside the repository):
 - Existing `com.jarvis.browser-bridge` LaunchAgent starts at login and retains the
   local bearer-authenticated endpoint configured in `.env`.
 
-Recovery rollback keeps the extension backend and sets `recoveryMode` to
-`manual-only` during approved maintenance. It retains journal startup fences.
-(2026-10-15: the recovery journal, execution proof gate and quarantine were
-removed entirely at the owner's request; no `recoveryMode` is read anymore and
-no startup fence exists. The historical journal file is retained as evidence.)
-Never switch backend/profile, install a journal-unaware artifact or delete evidence
-to bypass unresolved execution. Legacy CDP selection (`PI_BROWSER_BACKEND=cdp`)
+There is no recovery mode, journal or startup fence (removed 2026-10-15 at the
+owner's request). Legacy CDP selection (`PI_BROWSER_BACKEND=cdp`)
 is a separate owner-approved backend change, not a recovery/rollback shortcut;
 it still requires Chrome's remote-debugging setting and connection approval.
 
@@ -204,8 +179,7 @@ alive on the work tabs. Recovery now:
 4. Allows at most two retries of **connection/read-only preflight only**, preserving
    valid selected IDs and leases. Explicit missing/moved-window failures are not
    automatically retried. Once an action is dispatched—including tab creation—an
-   uncertain outcome is never replayed. Proof-gated recovery may retain a valid
-   selection as described below; reselection cannot bypass unresolved execution.
+   uncertain outcome is never replayed.
 
 `daemon.recoveryCount` reports preflight recovery attempts. Minimal relay diagnostics
 in `.pi/runtime/browser-bridge.launchd.err.log` contain only fixed event names,
@@ -213,31 +187,14 @@ numeric tab IDs and allowlisted reasons—not CDP payloads, page URLs or tokens.
 `User disconnected` can mean the bridge intentionally retired its own stale group;
 it does not necessarily mean the user clicked anything.
 
-### Proof-gated execution recovery (`verified-only`) — removed 2026-10-15
+### After a failed or timed-out action
 
-The recovery journal, execution proof gate, drain budget and quarantine were
-removed entirely at the owner's request. A request deadline or transport
-failure now resets the connection as before; no fence, journal or supervised
-recovery remains. The historical journal file `~/.jarvis/browser-recovery/`
-is retained as evidence but no longer read. The text below is historical.
-
-A missing RPC reply is not cancellation proof. Recovery waits for independent
-actual-snippet/request termination and positive downstream command acknowledgments,
-then verifies the same native window/tab generation and the owner's valid lease.
-Known completed observation/scrolling or fully verified replacement typing can
-resume automatically without per-occurrence approval. No input is replayed.
-Clicks and partial input still fence that owner for inspection; unaffected clients
-may resume once control is proven safe. Control recovery never establishes a
-website's business/submission outcome or grants private/account/action permission.
-
-After `Browser recovery pending`, do not repeat the failed action. Check status;
-`draining`/`verifying` keeps dispatch fenced, and old queued actions are refused.
-Issue fresh work only when healthy and with a valid explicitly selected tab.
-`blocked-needs-supervision`, expired drain grace, unknown native launch/handshake,
-unbound creation, or unresolved startup evidence require supervision. Cached
-inventory/lease release is not permission to inspect or mutate a still-running
-controller. There is no HTTP/model force-clear API. Restart, empty callback maps
-and process exit cannot substitute for completion proof; never delete the journal.
+A request deadline or transport failure resets the connection; the next call
+reconnects. Nothing is replayed automatically: after an uncertain action, check
+`browser_status` and the page before deciding whether to repeat it. The earlier
+proof-gated recovery (journal, execution observer, quarantine) was removed on
+2026-10-15 at the owner's request; its code and design notes are in git history
+before that date, and `~/.jarvis/browser-recovery/` is kept as evidence only.
 
 ## Window and focus isolation
 

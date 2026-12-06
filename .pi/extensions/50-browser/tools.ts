@@ -1,3 +1,4 @@
+import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
@@ -8,10 +9,6 @@ const MouseButton = ["left", "right", "middle"] as const;
 const ScrollDirection = ["up", "down", "left", "right"] as const;
 const LoadState = ["load", "domcontentloaded", "networkidle"] as const;
 const TabsAction = ["list", "switch", "close", "release"] as const;
-
-function stringEnum(values: readonly string[], options?: Record<string, unknown>) {
-  return Type.Union(values.map((value) => Type.Literal(value)) as any, options as any);
-}
 
 let lastBrowserActionAt = 0;
 
@@ -98,7 +95,7 @@ export function registerBrowserTools(pi: ExtensionAPI, getBrowser: (ctx: Extensi
       selector: Type.Optional(Type.String({ description: "CSS selector to click instead of coordinates." })),
       text: Type.Optional(Type.String({ description: "Visible text to click instead of coordinates/selector." })),
       exact: Type.Optional(Type.Boolean({ description: "When using text, require exact text match." })),
-      button: Type.Optional(stringEnum(MouseButton, { description: "Mouse button. Defaults to left." })),
+      button: Type.Optional(StringEnum(MouseButton, { description: "Mouse button. Defaults to left." })),
       clicks: Type.Optional(Type.Number({ description: "Click count, 1-3. Defaults to 1." })),
     }),
     async execute(_id, params, signal, onUpdate, ctx) {
@@ -177,7 +174,7 @@ export function registerBrowserTools(pi: ExtensionAPI, getBrowser: (ctx: Extensi
     label: "Browser Scroll",
     description: "Scroll the current browser page with mouse-wheel-like movement.",
     parameters: Type.Object({
-      direction: Type.Optional(stringEnum(ScrollDirection, { description: "Scroll direction. Defaults to down." })),
+      direction: Type.Optional(StringEnum(ScrollDirection, { description: "Scroll direction. Defaults to down." })),
       amount: Type.Optional(Type.Number({ description: "Scroll amount in pixels. Defaults to 700; max 3000." })),
       x: Type.Optional(Type.Number({ description: "Optional x coordinate to move mouse to before scrolling." })),
       y: Type.Optional(Type.Number({ description: "Optional y coordinate to move mouse to before scrolling." })),
@@ -201,7 +198,7 @@ export function registerBrowserTools(pi: ExtensionAPI, getBrowser: (ctx: Extensi
       ms: Type.Optional(Type.Number({ description: "Milliseconds to wait, max 60000." })),
       selector: Type.Optional(Type.String({ description: "CSS selector that must become visible." })),
       text: Type.Optional(Type.String({ description: "Visible text that must appear." })),
-      loadState: Type.Optional(stringEnum(LoadState, { description: "Page load state to wait for." })),
+      loadState: Type.Optional(StringEnum(LoadState, { description: "Page load state to wait for." })),
       timeoutMs: Type.Optional(Type.Number({ description: "Timeout for selector/text/load waits. Defaults to 10000; max 60000." })),
     }),
     async execute(_id, params, signal, _onUpdate, ctx) {
@@ -234,7 +231,7 @@ export function registerBrowserTools(pi: ExtensionAPI, getBrowser: (ctx: Extensi
     label: "Browser Tabs",
     description: "List all shared automation tabs; switch selects and leases a tab for this Pi session only. Other sessions' leased tabs cannot be controlled or closed. Release hands off control without closing the tab. Prefer stable tabId; index refers to your last returned tab list. Switching retains your other leases; release them when done.",
     parameters: Type.Object({
-      action: stringEnum(TabsAction, { description: "Tab action: list, switch, close, or release control without closing." }),
+      action: StringEnum(TabsAction, { description: "Tab action: list, switch, close, or release control without closing." }),
       index: Type.Optional(Type.Number({ description: "Index from this session's last tab list for switch/close/release." })),
       tabId: Type.Optional(Type.Number({ description: "Stable Chrome tab ID for switch/close/release; preferred over index. Release with neither targets this session's selected tab." })),
     }),
