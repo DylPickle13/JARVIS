@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
+import { sweepDeadSockets } from "./runtime-sweep.ts";
 
 export function hasConversation(entries: readonly any[]): boolean {
   return entries.some(e => e?.type === "compaction" || e?.type === "branch_summary" ||
@@ -85,6 +86,7 @@ export async function startSiriNewSessionServer(runtime: string, slot: number, g
   const directory = await lstat(runtime);
   if (!directory.isDirectory() || directory.isSymbolicLink() || directory.uid !== process.getuid?.()) throw new Error("Unsafe Siri runtime directory");
   await chmod(runtime, 0o700);
+  await sweepDeadSockets(runtime, /^siri-(\d+)-[0-9a-f]{8}\.sock$/);
   const socketPath = join(runtime, `siri-${process.pid}-${generation.slice(0, 8)}.sock`);
   if (Buffer.byteLength(socketPath) > 100) throw new Error("Siri socket path too long");
   const descriptorPath = join(runtime, `slot-${slot}.json`);

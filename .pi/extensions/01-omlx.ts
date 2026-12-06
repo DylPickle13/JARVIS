@@ -1,22 +1,21 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import type { ExtensionAPI, ProviderConfig } from "@earendil-works/pi-coding-agent";
 import { findAncestorFile, parseDotEnv } from "./lib/env.ts";
 import { OMLX_PROVIDER_SEEDS, type ProviderSeed } from "./lib/omlx-seeds.ts";
 import { discoverCatalog, isPiOffline, loadCatalogCache, normalizeBaseUrl, providerModels, restoreRecords, type ProviderState } from "./lib/omlx-catalog.ts";
 import { isOmlxProvider, isRecoverableOverflow, registerOmlxRecovery, type RecoveryState } from "./lib/omlx-recovery.ts";
-import { createOmlxStream } from "./lib/omlx-stream.ts";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const CACHE_PATH = join(PROJECT_ROOT, ".pi/runtime/omlx-catalog.json");
-const LEGACY_CACHE_PATH = join(PROJECT_ROOT, ".pi/runtime/omlx-context-windows.json");
 function envValue(keys: string[], dotenv: Record<string, string>): string | undefined {
 	for (const key of keys) {
 		const value = process.env[key]?.trim() || dotenv[key]?.trim();
 		if (value) return value;
 	}
 }
-type Options = { dotenv?: Record<string, string>; cachePath?: string; legacyPath?: string; seeds?: ProviderSeed[]; fetcher?: typeof fetch };
+type Options = { dotenv?: Record<string, string>; cachePath?: string; seeds?: ProviderSeed[]; fetcher?: typeof fetch };
 
 export function registerOmlx(pi: ExtensionAPI, options: Options = {}) {
 	const dotenv = options.dotenv ?? parseDotEnv(findAncestorFile(process.cwd(), ".env"));
@@ -27,7 +26,7 @@ export function registerOmlx(pi: ExtensionAPI, options: Options = {}) {
 		return { seed, baseUrl,
 			apiKey: envValue(seed.apiKeyEnvKeys, dotenv) ?? "local",
 			adminSession: envValue(seed.adminSessionEnvKeys, dotenv),
-			...restoreRecords(seed, baseUrl, cache, options.legacyPath ?? LEGACY_CACHE_PATH), warnings: [],
+			...restoreRecords(seed, baseUrl, cache), warnings: [],
 		};
 	});
 	const recovery: RecoveryState = { emptyRetries: 0, overflowCompactions: 0, disableThinkingOnce: false };
@@ -44,7 +43,10 @@ export function registerOmlx(pi: ExtensionAPI, options: Options = {}) {
 			lastStreamErrors.set(message.provider, isRecoverableOverflow(message.errorMessage ?? "") ? "Context/memory overflow" : "Provider error (see session response; raw payload omitted)");
 		}
 	});
-	const stream = createOmlxStream();
+	// The concrete OpenAI-completions implementation, so streaming never dispatches
+	// back into this provider. No first-output deadline: model loading and prefill
+	// may take arbitrarily long; Pi owns cancellation and transport errors.
+	const stream = openAICompletionsApi().streamSimple;
 	async function refresh(state: ProviderState, signal?: AbortSignal) {
 		if (stopped || isPiOffline() || signal?.aborted) return providerModels(state);
 		// Serialize per-host discovery; different hosts still refresh in parallel.

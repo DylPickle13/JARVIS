@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -111,6 +111,21 @@ test("real private IPC validates generation, slot, request and bounded admission
   } finally { await stop(); await rm(runtime, { recursive: true, force: true }); }
 });
 
+
+test("starting a server removes sockets of dead Pi processes and nothing else", async () => {
+  const runtime = await mkdtemp(join(tmpdir(), "siri-sweep-"));
+  // A pid that certainly existed and has certainly exited.
+  const dead = await new Promise(resolvePid => { const child = execFile(process.execPath, ["-e", ""], () => resolvePid(child.pid)); });
+  const stale = `siri-${dead}-deadbeef.sock`, live = `siri-${process.ppid}-0a0a0a0a.sock`;
+  for (const name of [stale, live, "slot-3.json", "siri-notapid-deadbeef.sock", `room-${dead}.sock`]) await writeFile(join(runtime, name), "");
+  const stop = await startSiriNewSessionServer(runtime, 9, new SiriNewSessionGate(() => true, () => {}));
+  try {
+    const names = await readdir(runtime);
+    assert(!names.includes(stale), "socket of an exited process is removed");
+    for (const name of [live, "slot-3.json", "siri-notapid-deadbeef.sock", `room-${dead}.sock`]) assert(names.includes(name), name);
+    assert.equal(names.filter(name => name.startsWith(`siri-${process.pid}-`)).length, 1, "its own socket exists");
+  } finally { await stop(); await rm(runtime, { recursive: true, force: true }); }
+});
 
 test("Python allocator to real IPC to registered Pi hooks sends once, then refuses", async () => {
   const { registerSiriNewSession } = await jiti.import(resolve(import.meta.dirname, "../../extensions/04-siri-new-session.ts"));

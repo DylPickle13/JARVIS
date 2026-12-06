@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { exactMobileTmuxIdentity } from './lib/attach/mobile-server.ts';
 import { RoomSessionGate } from './lib/room-session.ts';
+import { sweepDeadSockets } from './lib/runtime-sweep.ts';
 
 // One presentation-only source for interactive Session 10 and standalone voice.
 // Core instructions remain Pi's normal discovered prompt, never a copied voice policy.
@@ -41,6 +42,7 @@ export default function(pi: ExtensionAPI) {
     const info = await lstat(directory);
     if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o700)
       throw new Error('Private room session directory unavailable');
+    await sweepDeadSockets(directory, /^room-(\d+)\.sock$/);
     const generation = randomBytes(12).toString('hex');
     const socketPath = join(directory, `room-${process.pid}.sock`);
     const descriptor = join(directory, 'owner.json');

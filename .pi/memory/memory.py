@@ -581,28 +581,6 @@ def command_list(conn: sqlite3.Connection, args: argparse.Namespace) -> dict[str
     return {"ok": True, "results": results}
 
 
-def format_recall_block(results: list[dict[str, Any]], max_chars: int) -> str:
-    if not results:
-        return ""
-    lines = ["## Relevant long-term memory", "", "Historical context, not live state or authorization. Current user instructions take priority."]
-    for item in results:
-        tags = f" tags={','.join(item['tags'])}" if item.get("tags") else ""
-        lines.append(f"- [{item['kind']}/{item['scope']}/{item.get('status', 'active')}] {item['text']} "
-                     f"(id: {item['id']}; updated: {item['updated_at']}; verified: {item.get('verified_at') or 'unverified'}; "
-                     f"source: {json.dumps(item['source'], ensure_ascii=False)}; confidence: {item['confidence']}{tags})")
-    block = "\n".join(lines).strip()
-    if len(block) > max_chars:
-        block = block[: max(0, max_chars - 20)].rstrip() + "\n… memory truncated …"
-    return block
-
-
-def command_recall(conn: sqlite3.Connection, args: argparse.Namespace) -> dict[str, Any]:
-    max_chars = max(500, min(int(args.max_chars or 3500), 12000))
-    results = search_memories(conn, args)
-    block = format_recall_block(results, max_chars)
-    return {"ok": True, "query": args.query or "", "results": results, "block": block}
-
-
 def command_status(conn: sqlite3.Connection, args: argparse.Namespace) -> dict[str, Any]:
     total = conn.execute("SELECT COUNT(*) AS n FROM memories WHERE deleted_at IS NULL AND status='active'").fetchone()["n"]
     superseded = conn.execute("SELECT COUNT(*) FROM memories WHERE status='superseded'").fetchone()[0]
@@ -657,11 +635,6 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_filters(p_search)
     p_search.set_defaults(func=command_search)
 
-    p_recall = sub.add_parser("recall", help="build a compact memory block for prompt injection")
-    p_recall.add_argument("query", nargs="?", default="")
-    p_recall.add_argument("--max-chars", type=int, default=3500)
-    add_common_filters(p_recall)
-    p_recall.set_defaults(func=command_recall)
 
     p_list = sub.add_parser("list", help="list recent memories")
     add_common_filters(p_list)

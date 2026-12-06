@@ -131,22 +131,10 @@ export function persistCatalogCache(path: string, cache: CatalogCache): boolean 
 		return true;
 	} catch { try { rmSync(temporary, { force: true }); } catch {} return false; }
 }
-export function restoreRecords(seed: ProviderSeed, baseUrl: string, cache: CatalogCache, legacyPath?: string): { records: CatalogRecord[]; source: ProviderState["source"]; lastSuccess?: string } {
+export function restoreRecords(seed: ProviderSeed, baseUrl: string, cache: CatalogCache): { records: CatalogRecord[]; source: ProviderState["source"]; lastSuccess?: string } {
 	const stored = cache.providers[seed.provider];
 	if (stored?.baseUrl === baseUrl && stored.models.length) return { records: stored.models, source: "cache", lastSuccess: stored.updatedAt };
-	const records = seedRecords(seed);
-	// One-way migration of the old private context-window cache; no credentials.
-	try {
-		if (legacyPath) {
-			const legacy = object(JSON.parse(readFileSync(legacyPath, "utf8")));
-			const entry = object(object(legacy.providers)[seed.provider]);
-			if (legacy.version === 1 && entry.baseUrl === baseUrl) {
-				for (const r of records) r.contextWindow = positiveInt(object(entry.models)[r.id]) ?? r.contextWindow;
-				return { records, source: "cache", lastSuccess: text(entry.updatedAt) };
-			}
-		}
-	} catch { /* Fall back to seeds. */ }
-	return { records, source: "fallback" };
+	return { records: seedRecords(seed), source: "fallback" };
 }
 
 type FetchResult = { value?: unknown; error?: string };

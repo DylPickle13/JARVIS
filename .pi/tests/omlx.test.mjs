@@ -17,7 +17,6 @@ const jiti = createJiti(import.meta.url, { interopDefault: true, alias: {
 const catalog = await jiti.import(resolve('.pi/extensions/lib/omlx-catalog.ts'));
 const seeds = await jiti.import(resolve('.pi/extensions/lib/omlx-seeds.ts'));
 const recovery = await jiti.import(resolve('.pi/extensions/lib/omlx-recovery.ts'));
-const { createOmlxStream } = await jiti.import(resolve('.pi/extensions/lib/omlx-stream.ts'));
 const { registerOmlx } = await jiti.import(resolve('.pi/extensions/01-omlx.ts'));
 const { createAssistantMessageEventStream } = await jiti.import(join(aiRoot, 'dist/index.js'));
 const { normalizeContext } = await jiti.import(join(aiRoot, 'dist/compat.js'));
@@ -85,7 +84,8 @@ const assistant = (content = [], stopReason = 'stop') => ({ role: 'assistant', c
     assert.deepEqual(models.map(m => m.id), [seed.models[0].id, 'NewModel']);
     assert.equal(models[0].contextWindow, 65536); assert.equal(models[0].maxTokens, 16000);
     assert.deepEqual(models[0].input, ['text', 'image']);
-    assert.equal(models[0].thinkingLevelMap.high, 'xhigh'); assert.equal(models[0].compat.chatTemplateKwargs.preserve_thinking, true);
+    assert.deepEqual(models[0].thinkingLevelMap, seed.models[0].thinkingLevelMap); assert.equal(models[0].thinkingLevelMap.xhigh, 'xhigh'); assert.equal(models[0].thinkingLevelMap.high, null);
+    assert.equal(models[0].compat.chatTemplateKwargs.preserve_thinking, true);
     assert.equal(models[1].contextWindow, 32768); assert.equal(models[1].name, 'New Model'); assert.deepEqual(models[1].input, ['text']);
     assert.equal(models[1].reasoning, true); assert.deepEqual(models[1].compat.chatTemplateKwargs.enable_thinking, { $var: 'thinking.enabled' });
     assert.equal(s.source, 'live'); assert.equal(s.memory, '20 GB / 50 GB');
@@ -139,7 +139,8 @@ const assistant = (content = [], stopReason = 'stop') => ({ role: 'assistant', c
   const m = catalog.modelFromRecord(r, seed);
   assert.equal(m.thinkingLevelMap.low, 'low'); assert.equal(m.thinkingLevelMap.medium, null);
   assert.equal(m.compat.thinkingFormat, 'chat-template');
-  assert.equal(catalog.modelFromRecord({ ...r, id: seed.models[0].id }, seed).thinkingLevelMap.high, 'xhigh');
+  const known = catalog.modelFromRecord({ ...r, id: seed.models[0].id }, seed).thinkingLevelMap;
+  assert.equal(known.xhigh, 'xhigh'); assert.equal(known.high, null, 'unsupported levels are hidden, not remapped');
  });
  test('retains cache on host failure, honors cancellation and PI_OFFLINE without network', async () => {
   const dir = temp(), old = process.env.PI_OFFLINE;
@@ -155,12 +156,12 @@ const assistant = (content = [], stopReason = 'stop') => ({ role: 'assistant', c
     assert.equal(calls, 0);
   } finally { if (old === undefined) delete process.env.PI_OFFLINE; else process.env.PI_OFFLINE = old; rmSync(dir, { recursive: true, force: true }); }
  });
- test('migrates legacy cache, rejects corrupt catalogs and stale endpoint snapshots', () => {
+ test('rejects corrupt catalogs and stale endpoint snapshots', () => {
   const dir = temp();
   try {
-    const legacy = join(dir, 'old.json');
-    writeFileSync(legacy, JSON.stringify({ version: 1, providers: { [seed.provider]: { baseUrl: 'http://localhost/v1', updatedAt: 'then', models: { [seed.models[0].id]: 42000 } } } }));
-    assert.equal(catalog.restoreRecords(seed, 'http://localhost/v1', emptyCache(), legacy).records[0].contextWindow, 42000);
+    const cached = { version: 2, providers: { [seed.provider]: { baseUrl: 'http://localhost/v1', updatedAt: 'then', models: [{ ...catalog.seedRecords(seed)[0], contextWindow: 42000 }] } } };
+    assert.equal(catalog.restoreRecords(seed, 'http://localhost/v1', cached).records[0].contextWindow, 42000);
+    assert.equal(catalog.restoreRecords(seed, 'http://moved/v1', cached).source, 'fallback', 'a snapshot from another endpoint is not reused');
     const path = join(dir, 'new.json'); writeFileSync(path, '{'); assert.deepEqual(catalog.loadCatalogCache(path), emptyCache());
     writeFileSync(path, JSON.stringify({ version: 2, providers: { bad: { baseUrl: 'http://localhost/v1', models: [{ id: 'x', contextWindow: null, maxTokens: 4000 }] } } }));
     assert.equal(catalog.loadCatalogCache(path).providers.bad.models.length, 0);
@@ -172,7 +173,7 @@ const assistant = (content = [], stopReason = 'stop') => ({ role: 'assistant', c
     const custom = seeds.OMLX_PROVIDER_SEEDS.map((s, i) => ({ ...s, baseUrlEnvKeys: [`TEST_URL_${i}`], apiKeyEnvKeys: [`TEST_KEY_${i}`], adminSessionEnvKeys: [] }));
     let calls = 0;
     const instance = registerOmlx(fixture.pi, { seeds: custom, dotenv: { TEST_URL_0: 'http://localhost:8001', TEST_URL_1: 'http://localhost:8002', TEST_KEY_0: 'host-one', TEST_KEY_1: 'host-two' },
-      cachePath: join(dir, 'cache'), legacyPath: join(dir, 'old'), fetcher: async () => { calls++; return json({}); } });
+      cachePath: join(dir, 'cache'), fetcher: async () => { calls++; return json({}); } });
     assert.equal(calls, 0); assert.equal(fixture.configs.size, 2);
     assert.equal(fixture.configs.get('omlx').apiKey, 'host-one'); assert.equal(fixture.configs.get('omlx-64').apiKey, 'host-two');
     assert.ok(fixture.configs.get('omlx-64').models.every(m => m.compat.maxTokensField === 'max_tokens' && m.compat.supportsDeveloperRole === false));
@@ -235,45 +236,11 @@ const assistant = (content = [], stopReason = 'stop') => ({ role: 'assistant', c
   assert.ok(projected.messages.length > 0); assert.ok(!JSON.stringify(projected.messages).includes('SECRET IMAGE'));
   assert.ok(!JSON.stringify(projected.messages).includes('SECRET THOUGHT'));
  });
- test('stream wrapper delegates instrumentation and forwards exactly one terminal event', async () => {
-  const message = assistant([{ type: 'text', text: 'Hello 🌍' }]), events = [];
-  let received;
-  const inner = (_m, _c, options) => {
-    received = options;
-    const s = createAssistantMessageEventStream();
-    queueMicrotask(() => { s.push({ type: 'start', partial: message }); s.push({ type: 'text_delta', contentIndex: 0, delta: 'Hello 🌍', partial: message }); s.push({ type: 'done', reason: 'stop', message }); s.end(); });
-    return s;
-  };
-  const options = { onPayload: () => {}, onResponse: () => {}, onProviderStreamEvent: () => {} };
-  const stream = createOmlxStream(inner)( { ...seed.models[0], provider: seed.provider, api: 'openai-completions' }, { messages: [] }, options);
-  for await (const e of stream) events.push(e);
-  assert.deepEqual(events.map(e => e.type), ['start', 'text_delta', 'done']);
-  for (const name of ['onPayload', 'onResponse', 'onProviderStreamEvent']) assert.equal(received[name], options[name]);
- });
- test('stream has no deadline wrapper and preserves caller cancellation', async () => {
-  const parent = new AbortController(), events = [];
-  let received;
-  const inner = (_m, _c, options) => {
-    received = options;
-    const s = createAssistantMessageEventStream();
-    queueMicrotask(() => s.push({ type: 'start', partial: assistant() }));
-    options.signal.addEventListener('abort', () => {
-      s.push({ type: 'error', reason: 'aborted', error: { ...assistant([], 'aborted'), errorMessage: 'aborted' } });
-      s.end();
-    }, { once: true });
-    return s;
-  };
-  const delegate = createOmlxStream(inner);
-  assert.equal(delegate, inner, 'no timer or abort-controller wrapper is installed');
-  const stream = delegate({ ...seed.models[0], provider: seed.provider, api: 'openai-completions' }, { messages: [] }, { signal: parent.signal });
-  assert.equal(received.signal, parent.signal);
-  setTimeout(() => parent.abort(), 30);
-  for await (const event of stream) events.push(event);
-  assert.deepEqual(events.map(e => e.type), ['start', 'error']);
-  assert.equal(events.at(-1).reason, 'aborted');
- });
  test('actual Pi request uses max_tokens, valid Qwen effort, preserved thinking and instrumentation', async () => {
   const requests = [];
+  // Exactly what Pi is given for this provider; no JARVIS wrapper sits in between.
+  const registered = hooksFixture(), cacheDir = temp(); registerOmlx(registered.pi, { dotenv: {}, cachePath: join(cacheDir, 'cache') });
+  const providerStream = registered.configs.get(seed.provider).streamSimple;
   const server = createServer(async (req, res) => {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
     requests.push({ headers: req.headers, payload: JSON.parse(Buffer.concat(chunks).toString()) });
@@ -288,7 +255,7 @@ const assistant = (content = [], stopReason = 'stop') => ({ role: 'assistant', c
     let responses = 0, payloadHooks = 0, providerEvents = 0;
     for (const level of ['high', undefined]) {
       const transcript = normalizeContext({ systemPrompt: 'Be concise', messages: [{ role: 'user', content: 'Hello', timestamp: 0 }], tools: [] });
-      const stream = createOmlxStream()(model, transcript, { apiKey: 'test-wire-key', reasoning: level,
+      const stream = providerStream(model, transcript, { apiKey: 'test-wire-key', reasoning: level,
         onPayload: payload => { payloadHooks++; return { ...payload, metadata: { test: true } }; },
         onResponse: () => { responses++; }, onProviderStreamEvent: () => { providerEvents++; }, });
       const events = []; for await (const event of stream) events.push(event);
@@ -308,10 +275,10 @@ const assistant = (content = [], stopReason = 'stop') => ({ role: 'assistant', c
     assert.equal(requests[1].payload.chat_template_kwargs.enable_thinking, false);
     assert.equal(requests[1].payload.chat_template_kwargs.reasoning_effort, undefined);
     const effort = catalog.modelFromRecord({ ...catalog.seedRecords(seed)[0], id: 'EffortOnly', reasoning: true, effortOptions: ['low', 'high'] }, seed);
-    const effortStream = createOmlxStream()({ ...effort, provider: seed.provider, api: 'openai-completions', baseUrl: model.baseUrl }, normalizeContext({ messages: [{ role: 'user', content: 'Hello', timestamp: 0 }] }), { apiKey: 'test-wire-key' });
+    const effortStream = providerStream({ ...effort, provider: seed.provider, api: 'openai-completions', baseUrl: model.baseUrl }, normalizeContext({ messages: [{ role: 'user', content: 'Hello', timestamp: 0 }] }), { apiKey: 'test-wire-key' });
     for await (const event of effortStream) if (event.type === 'error') assert.fail('Effort-only serialization failed');
     assert.equal(requests.at(-1).payload.reasoning_effort, 'none');
-  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); rmSync(cacheDir, { recursive: true, force: true }); }
  });
  test('cancelling discovery after requests start never changes or persists the catalog', async () => {
   const dir = temp(), controller = new AbortController(), s = state(), cache = emptyCache();
