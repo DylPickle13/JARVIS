@@ -132,6 +132,23 @@ class RoomBankTests(unittest.TestCase):
         self.bridge._pipeline.synthesize_notice.assert_not_called()
         worker.call_args.kwargs['args'][1].unlink()
 
+    def test_fixed_wake_and_processing_use_original_lines(self):
+        self.bridge._phrase_banks = RoomBanks(self.bundle, self.selector, fixed={'wake', 'processing'})
+        result = self.authorize()
+        self.assertEqual(result['ackText'], server.voice_lines.WAKE_ACK)
+        with mock.patch.object(self.bridge, '_authorize_room_turn', return_value=None), \
+             mock.patch.object(server.threading, 'Thread') as worker:
+            result = self.bridge.handle_wav_async_ack(self.input, requested_turn_id='fixed-turn')
+        self.assertEqual(result['ackText'], server.voice_lines.PROCESSING_ACK)
+        self.assertEqual(result['audioWavBase64'],
+                         self.bridge._phrase_banks.audio['processing-straight-01'])
+        worker.call_args.kwargs['args'][1].unlink()
+        with mock.patch.object(self.selector, 'reserve', wraps=self.selector.reserve) as reserve:
+            greeting = self.bridge.synthesize_greeting(arrival=True, request_key='arrival-fixed')
+        self.assertTrue(greeting['greetingEnabled'])
+        self.assertFalse(reserve.call_args.kwargs['fixed'])
+        self.bridge._pipeline.synthesize_notice.assert_not_called()
+
     def test_sync_ack_is_cached_and_cleaned_with_final_answer(self):
         final = self.bundle.default('processing').temporary()
         self.bridge._pipeline.synthesize_turn.return_value = SimpleNamespace(audio_paths=[final],

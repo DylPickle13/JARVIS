@@ -23,6 +23,8 @@ import wave
 ROOT = Path.home() / 'Library/Application Support/JARVIS/phrase-banks'
 CATALOGUE = Path(__file__).with_name('phrase_catalogue.json')
 COUNTS = {'wake': 24, 'processing': 24, 'arrival': 12, 'departure': 12}
+# Events whose canonical straight-01 recording can replace rotation.
+FIXABLE_EVENTS = ('wake', 'processing')
 SETTINGS = ('tts_backend', 'tts_speed', 'tts_piper_repo_id', 'tts_piper_quality',
             'tts_piper_length_scale', 'tts_piper_volume', 'tts_piper_noise_scale',
             'tts_piper_noise_w_scale')
@@ -206,13 +208,20 @@ class Selector:
         finally:
             db.close()
 
-    def reserve(self, bundle, event, key):
-        if event not in bundle.ids or not isinstance(key, str) or not 0 < len(key) <= 256:
+    def reserve(self, bundle, event, key, *, fixed=False):
+        """Fixed keeps claim de-duplication but leaves the shuffled bag untouched."""
+        if (event not in bundle.ids or not isinstance(key, str) or not 0 < len(key) <= 256
+                or (fixed and event not in FIXABLE_EVENTS)):
             raise BankError('invalid_reservation')
         with self._connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT 1 FROM claims WHERE event=? AND key=?', (event, key)).fetchone():
                 return None
+            if fixed:
+                chosen = bundle.default(event).id
+                db.execute('INSERT INTO claims VALUES (?, ?, ?)', (event, key, time.time()))
+                db.execute('DELETE FROM claims WHERE created < ?', (time.time() - 7 * 86400,))
+                return bundle.clips[chosen]
             row = db.execute('SELECT catalogue, remaining, last FROM bags WHERE event=?', (event,)).fetchone()
             remaining, last = [], None
             if row:
@@ -238,9 +247,12 @@ class Selector:
 
 
 class RoomBanks:
-    def __init__(self, bundle, selector, *, wake_padding=450, padding=450):
+    def __init__(self, bundle, selector, *, wake_padding=450, padding=450, fixed=()):
         import base64
-        self.bundle, self.selector = bundle, selector
+        fixed = frozenset(fixed)
+        if not fixed <= set(FIXABLE_EVENTS) or not fixed <= set(bundle.ids):
+            raise BankError('invalid_fixed_events')
+        self.bundle, self.selector, self.fixed = bundle, selector, fixed
         self.audio = {key: base64.b64encode(padded(clip.audio,
             wake_padding if clip.event == 'wake' else padding)).decode('ascii')
             for key, clip in bundle.clips.items()}
@@ -248,7 +260,7 @@ class RoomBanks:
 
     def choose(self, event, key):
         try:
-            return self.selector.reserve(self.bundle, event, key)
+            return self.selector.reserve(self.bundle, event, key, fixed=event in self.fixed)
         except (OSError, sqlite3.Error, ValueError, TypeError):
             self.failures += 1
             # Storage uncertainty cannot establish whether this key was used.
@@ -258,7 +270,16 @@ class RoomBanks:
     def status(self):
         return {'enabled': True, 'manifestSha256': self.bundle.manifest_hash,
                 'counts': {event: len(ids) for event, ids in self.bundle.ids.items()},
+                'fixedEvents': sorted(self.fixed),
                 'selectionFailures': self.failures}
+
+
+def fixed_events_from_env():
+    raw = os.environ.get('JARVIS_ROOM_PHRASE_BANK_FIXED_EVENTS', '')
+    events = {item.strip().lower() for item in raw.split(',') if item.strip()}
+    if not events <= set(FIXABLE_EVENTS):
+        raise BankError('invalid_fixed_events')
+    return events
 
 
 def room_banks_from_env(config, *, wake_padding=450, padding=450):
@@ -267,4 +288,5 @@ def room_banks_from_env(config, *, wake_padding=450, padding=450):
         return None
     bundle = Bundle(directory, os.environ.get('JARVIS_ROOM_PHRASE_BANK_SHA256', ''),
                     expected_settings=voice_settings(config), events=('wake', 'processing', 'arrival'))
-    return RoomBanks(bundle, Selector(), wake_padding=wake_padding, padding=padding)
+    return RoomBanks(bundle, Selector(), wake_padding=wake_padding, padding=padding,
+                     fixed=fixed_events_from_env())

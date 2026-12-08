@@ -105,6 +105,17 @@ JARVIS_ROOM_PHRASE_BANK_DIR=/absolute/path/to/reviewed/private/bundle
 JARVIS_ROOM_PHRASE_BANK_SHA256=<SHA-256 of exact manifest.json bytes>
 ```
 
+Optional, installation-local: pin wake and/or processing to their original
+`straight-01` recordings (`voice_lines.py` defaults) while arrival keeps rotating:
+
+```dotenv
+JARVIS_ROOM_PHRASE_BANK_FIXED_EVENTS=wake,processing
+```
+
+Fixed events still claim request keys (duplicates stay silent) but never advance or
+reset their shuffled bag, so removing the setting resumes the existing cycle. Only
+`wake` and `processing` are accepted; anything else fails bank startup closed.
+
 These settings are installation-local; they are never enabled by source checkout alone.
 `/health` exposes `phraseBanks` with configuration, counts, manifest hash, selection
 failure count and whether processing has an override. Status/warm-up do not select.

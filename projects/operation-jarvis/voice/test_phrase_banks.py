@@ -210,6 +210,34 @@ class BankTests(unittest.TestCase):
             self.assertIsNone(banks.room_banks_from_env(SimpleNamespace()))
         selector.assert_not_called()
 
+    def test_fixed_events_use_canonical_default_and_preserve_bag(self):
+        before = self.selector.reserve(self.bundle, 'wake', 'rotating-0').id
+        for n in range(30):
+            clip = self.selector.reserve(self.bundle, 'wake', f'fixed-{n}', fixed=True)
+            self.assertEqual(clip.id, 'wake-straight-01')
+        self.assertIsNone(self.selector.reserve(self.bundle, 'wake', 'fixed-0', fixed=True))
+        rest = [self.selector.reserve(self.bundle, 'wake', f'rotating-{n}').id for n in range(1, 24)]
+        self.assertEqual(len(set(rest + [before])), 24)
+        with self.assertRaises(banks.BankError):
+            self.selector.reserve(self.bundle, 'arrival', 'fixed-arrival', fixed=True)
+
+    def test_room_banks_fix_only_configured_events(self):
+        room = banks.RoomBanks(self.bundle, self.selector, fixed={'wake', 'processing'})
+        self.assertEqual(room.choose('wake', 'a').id, 'wake-straight-01')
+        self.assertEqual(room.choose('processing', 'b').id, 'processing-straight-01')
+        self.assertEqual(room.choose('arrival', 'c').event, 'arrival')
+        self.assertEqual(room.status()['fixedEvents'], ['processing', 'wake'])
+        with self.assertRaises(banks.BankError):
+            banks.RoomBanks(self.bundle, self.selector, fixed={'arrival'})
+
+    def test_fixed_events_env_parsing(self):
+        for raw, expected in [('', set()), (' Wake , processing ', {'wake', 'processing'})]:
+            with mock.patch.dict(os.environ, {'JARVIS_ROOM_PHRASE_BANK_FIXED_EVENTS': raw}):
+                self.assertEqual(banks.fixed_events_from_env(), expected)
+        with mock.patch.dict(os.environ, {'JARVIS_ROOM_PHRASE_BANK_FIXED_EVENTS': 'wake,arrival'}), \
+             self.assertRaises(banks.BankError):
+            banks.fixed_events_from_env()
+
 
 if __name__ == '__main__':
     unittest.main()
