@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "event": "arrival",
+  "status": "approved-deployed-verified",
+  "style": "dry",
+  "phrases": [
+    "Welcome back, sir. The keyboard was getting complacent.",
+    "Sir has rejoined the meeting. Attendance: one.",
+    "The boss is back. Morale remains unchanged.",
+    "Ah, sir. The cursor's been blinking for you.",
+    "Back at the helm, sir. Mind the icebergs.",
+    "Ah, sir. The ideas department has reopened.",
+    "Genius has re-entered the building, sir.",
+    "Ah, sir. Let the overengineering commence.",
+    "Welcome back. Your unfinished projects send their regards.",
+    "Sir returns. The servers brace themselves.",
+    "Right, sir. Let's break something interesting.",
+    "Welcome back, sir. The bugs have been expecting you."
+  ]
+}

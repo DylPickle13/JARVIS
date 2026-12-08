@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "event": "departure",
+  "status": "approved-deployed-verified",
+  "style": "dry",
+  "phrases": [
+    "Make good choices, sir. Or at least memorable ones.",
+    "Farewell, sir. Leave the sarcasm to me.",
+    "Goodbye, sir. Please don't adopt anything.",
+    "Charm them, sir. Or at least confuse them.",
+    "Go on, sir. The house will pretend not to miss you.",
+    "Goodbye, sir. Spend wisely. Or at least quietly.",
+    "Off you pop, sir. Be charming. Briefly.",
+    "Farewell, sir. Do act natural.",
+    "Have fun, sir. It's statistically possible.",
+    "Goodbye, sir. Return with stories, not invoices.",
+    "Farewell, sir. Touch grass, as they say.",
+    "Off you go, sir. Small talk builds character."
+  ]
+}

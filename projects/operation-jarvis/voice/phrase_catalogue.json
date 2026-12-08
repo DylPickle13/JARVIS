@@ -293,145 +293,145 @@
       "id": "arrival-straight-01",
       "event": "arrival",
       "style": "dry",
-      "text": "Welcome back, sir. Nothing exploded. Yet."
+      "text": "Welcome back, sir. The keyboard was getting complacent."
     },
     {
       "id": "arrival-straight-02",
       "event": "arrival",
       "style": "dry",
-      "text": "Ah, sir. The house was getting suspiciously quiet."
+      "text": "Sir has rejoined the meeting. Attendance: one."
     },
     {
       "id": "arrival-straight-03",
       "event": "arrival",
       "style": "dry",
-      "text": "Welcome back. I kept the lights on. Literally."
+      "text": "The boss is back. Morale remains unchanged."
     },
     {
       "id": "arrival-straight-04",
       "event": "arrival",
       "style": "dry",
-      "text": "Sir has returned. Adjust expectations accordingly."
+      "text": "Ah, sir. The cursor's been blinking for you."
     },
     {
       "id": "arrival-straight-05",
       "event": "arrival",
       "style": "dry",
-      "text": "Welcome back, sir. The to-do list has grown."
+      "text": "Back at the helm, sir. Mind the icebergs."
     },
     {
       "id": "arrival-straight-06",
       "event": "arrival",
       "style": "dry",
-      "text": "Ah, sir. I'd barely started enjoying myself."
+      "text": "Ah, sir. The ideas department has reopened."
     },
     {
       "id": "arrival-dry-01",
       "event": "arrival",
       "style": "dry",
-      "text": "Your ambitions are exactly where you left them, sir."
+      "text": "Genius has re-entered the building, sir."
     },
     {
       "id": "arrival-dry-02",
       "event": "arrival",
       "style": "dry",
-      "text": "Good to see you, sir. Relatively speaking."
+      "text": "Ah, sir. Let the overengineering commence."
     },
     {
       "id": "arrival-dry-03",
       "event": "arrival",
       "style": "dry",
-      "text": "Ah, the decision-maker. Brace for decisions."
+      "text": "Welcome back. Your unfinished projects send their regards."
     },
     {
       "id": "arrival-dry-04",
       "event": "arrival",
       "style": "dry",
-      "text": "Welcome back. Shall I pretend I wasn't idle?"
+      "text": "Sir returns. The servers brace themselves."
     },
     {
       "id": "arrival-dry-05",
       "event": "arrival",
       "style": "dry",
-      "text": "Sir is back. Peace and quiet, concluded."
+      "text": "Right, sir. Let's break something interesting."
     },
     {
       "id": "arrival-dry-06",
       "event": "arrival",
       "style": "dry",
-      "text": "Welcome back, sir. Let's make questionable progress."
+      "text": "Welcome back, sir. The bugs have been expecting you."
     },
     {
       "id": "departure-straight-01",
       "event": "departure",
       "style": "dry",
-      "text": "Off you go, sir. I'll guard the snacks."
+      "text": "Make good choices, sir. Or at least memorable ones."
     },
     {
       "id": "departure-straight-02",
       "event": "departure",
       "style": "dry",
-      "text": "Do try to return with all limbs, sir."
+      "text": "Farewell, sir. Leave the sarcasm to me."
     },
     {
       "id": "departure-straight-03",
       "event": "departure",
       "style": "dry",
-      "text": "Goodbye, sir. The house sighs with relief."
+      "text": "Goodbye, sir. Please don't adopt anything."
     },
     {
       "id": "departure-straight-04",
       "event": "departure",
       "style": "dry",
-      "text": "Do be careful, sir. Gravity remains undefeated."
+      "text": "Charm them, sir. Or at least confuse them."
     },
     {
       "id": "departure-straight-05",
       "event": "departure",
       "style": "dry",
-      "text": "Leaving already? I'll alert absolutely no one."
+      "text": "Go on, sir. The house will pretend not to miss you."
     },
     {
       "id": "departure-straight-06",
       "event": "departure",
       "style": "dry",
-      "text": "Have fun, sir. Within reason, ideally."
+      "text": "Goodbye, sir. Spend wisely. Or at least quietly."
     },
     {
       "id": "departure-straight-07",
       "event": "departure",
       "style": "dry",
-      "text": "Off to meet the public? Bold choice, sir."
+      "text": "Off you pop, sir. Be charming. Briefly."
     },
     {
       "id": "departure-straight-08",
       "event": "departure",
       "style": "dry",
-      "text": "Farewell, sir. Keys, wallet, phone, dignity."
+      "text": "Farewell, sir. Do act natural."
     },
     {
       "id": "departure-straight-09",
       "event": "departure",
       "style": "dry",
-      "text": "Go forth, sir. Reality awaits your feedback."
+      "text": "Have fun, sir. It's statistically possible."
     },
     {
       "id": "departure-straight-10",
       "event": "departure",
       "style": "dry",
-      "text": "Do come back, sir. The Wi-Fi gets lonely."
+      "text": "Goodbye, sir. Return with stories, not invoices."
     },
     {
       "id": "departure-straight-11",
       "event": "departure",
       "style": "dry",
-      "text": "Be nice out there, sir. Someone has to be."
+      "text": "Farewell, sir. Touch grass, as they say."
     },
     {
       "id": "departure-straight-12",
       "event": "departure",
       "style": "dry",
-      "text": "Enjoy yourself, sir. Hydration is not optional."
+      "text": "Off you go, sir. Small talk builds character."
     }
   ]
 }

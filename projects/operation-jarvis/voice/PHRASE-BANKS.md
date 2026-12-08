@@ -10,6 +10,18 @@ straight and half dry humour. Arrival v2 retains stable IDs (including historica
 IDs) to preserve shuffle progress. This is not
 live model-generated wording. Fixed errors and ordinary responses are excluded.
 
+## Arrival/departure v4 approval
+
+The owner approved twelve new dry-humour arrival lines and twelve new dry-humour
+doorbell farewells, following the v3 room-return and no-weather/no-vehicle/
+no-destination rules. Stable IDs are unchanged; only text and audio change.
+Arrival clips span **2.241–3.030 s** under the unchanged 3.379 s ceiling;
+departure clips span **2.159–3.065 s** under the unchanged 3.367 s ceiling and
+4.5 s hard cap. No clipping. Wake/processing recordings, settings, padding and
+limits are unchanged (and remain pinned to their originals via
+`JARVIS_ROOM_PHRASE_BANK_FIXED_EVENTS`). Deployed with the same text-only
+migration as v3. No test audio was played.
+
 ## Arrival/departure v3 approval
 
 The owner approved twelve new dry-humour arrival lines and twelve new dry-humour
