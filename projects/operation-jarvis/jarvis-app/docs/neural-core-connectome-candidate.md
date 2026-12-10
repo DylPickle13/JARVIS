@@ -6,8 +6,9 @@ Status: **source candidate on `feat/neural-core-connectome`. Not built into a si
 
 From five rendered directions the owner selected **Connectome**, with these choices:
 
-- **Palette:** amber in full colour. Accented and vibrant rendering stay monochrome, because the system keeps only alpha there.
+- **Palette:** the original silver-white, exactly as before. Amber was chosen first, then withdrawn: "keep the color of everything the exact same as it was before". Only the shipping monochrome values are used (white, 0.98, 0.80, 0.62), and the purple in-app title is unchanged.
 - **Telemetry:** none shown. The Codex quota ring and the four plug anchors are removed.
+- **VoiceOver:** speaks no status. The label is a fixed "JARVIS Neural Core"; the tap hints are unchanged.
 - **Watch:** the same design as iPhone. A lighter Watch variant was permitted but not needed so far (see the weight comparison).
 - **In-app header:** follows the widget.
 
@@ -29,15 +30,13 @@ Sources: `WidgetShared/NeuralCoreConnectome.swift` (layers and palette) and `Wid
 - Reduce Motion, reduced-luminance and unavailable-font policy, the static fallback phase, and selector identity.
 - The wordmark's position, size and weight. It takes the palette's brightest tone.
 - The state provider, timeline cadence and reload policy. Nothing new polls, schedules or calls a service.
-- **VoiceOver still speaks cached status** (sessions, plugs on, Codex remaining, PM2.5, or signal lost). Only the drawn telemetry was removed. Removing the spoken summary too would be a separate owner decision.
-
-`JARVISNeuralCoreFrameArtwork` no longer takes a `telemetry` argument, and the two widget gallery descriptions no longer call the artwork state-driven.
+Neither `JARVISNeuralCoreArtwork` nor `JARVISNeuralCoreFrameArtwork` takes telemetry any more. The widget entries still carry it, solely for the existing render-diagnostic log line. The two widget gallery descriptions no longer call the artwork state-driven.
 
 ## Verification
 
 - **Full verifier:** `bash scripts/verify-jarvis-app.sh` exited 0. That covers XcodeGen, the Node and Python suites, source contracts, JARVISKit (391 tests, 3 expected live-test skips), the render checks, and the iOS and watchOS simulator builds.
-- **Render checks:** `bash scripts/verify-neural-core-artwork.sh` passes 224 assertions at four surface sizes. They cover split-versus-complete layers, telemetry independence, the frozen fallback, hoisted-layer invariance, motion on both sides, loop closure, level brightness, transparent corners, the amber and accented palettes, and centre dominance.
-- **The checks can fail:** nine deliberate breakages were each caught, including a non-symmetry rotation step, impulses that do not close the loop, an opaque fill, a missing layer and a cool palette.
+- **Render checks:** `bash scripts/verify-neural-core-artwork.sh` passes 196 assertions at four surface sizes. They cover split-versus-complete layers, the frozen fallback, hoisted-layer invariance, motion on both sides, loop closure, level brightness, transparent corners, monochrome silver-white in full colour and accented rendering (RGB spread ≤ 4, as the C2 checks required), and centre dominance. Status independence is now structural: the verifier rejects any mention of telemetry in the artwork sources.
+- **The checks can fail:** nine deliberate breakages were each caught, including a non-symmetry rotation step, impulses that do not close the loop, an opaque fill, a missing layer and a tinted palette.
 - **iOS unit tests:** run separately on a temporary iPhone 11 / iOS 26.5 simulator, since the verifier only runs them on request. 220 of 221 pass, including all 11 `ReactorTitleTests`. The one failure, `PiTerminalClipboardTests.testPlainPasteButtonRendersWithoutBlackPlatter`, fails the same way on unmodified main `8b78696` on an identical fresh simulator. It is a terminal paste-button pixel test and is not addressed here.
 - **Watch hardware architectures:** the Watch widget extension builds in Release for `generic/platform=watchOS`, compiling the new sources for both arm64 and arm64_32. The simulator build alone would not catch 32-bit `Int` or `CGFloat` mistakes.
 
@@ -64,6 +63,5 @@ The main-branch figure agrees with the 17,236,136 bytes (16.4 MiB) recorded for 
 
 - Any behaviour on a physical iPhone or Watch: appearance, visible animation, memory, energy, accented and vibrant rendering, Always-On, Reduce Motion and VoiceOver.
 - Whether the Watch's intermittent animation stalls are affected either way.
-- Owner acceptance of the in-app header, where the amber core now sits beside the purple title.
 
 **Implementation and deployment remain separate.** Installing this needs fresh preservation baselines and the owner's instruction.

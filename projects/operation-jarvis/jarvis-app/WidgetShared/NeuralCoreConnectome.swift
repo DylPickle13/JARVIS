@@ -66,15 +66,17 @@ enum JARVISNeuralCoreConnectome {
             })
         }
 
-        /// Owner-selected amber.
-        private static let amber = Palette(
-            hot: Color(white: 1.0),
-            bright: Color(red: 1.00, green: 0.94, blue: 0.80),
-            line: Color(red: 1.00, green: 0.77, blue: 0.44),
-            soft: Color(red: 0.93, green: 0.56, blue: 0.22),
-            glow: Color(red: 1.00, green: 0.50, blue: 0.10),
-            ember: Color(red: 1.00, green: 0.675, blue: 0.415),
-            heart: Color(red: 1.00, green: 0.75, blue: 0.55)
+        /// The original Neural Core silver-white, unchanged: only the shipping
+        /// monochrome values (white, 0.98, 0.80, 0.62), each role at the grey
+        /// that matches its tuned brightness.
+        private static let silver = Palette(
+            hot: .white,
+            bright: Color(white: 0.98),
+            line: Color(white: 0.80),
+            soft: Color(white: 0.62),
+            glow: Color(white: 0.62),
+            ember: Color(white: 0.80),
+            heart: Color(white: 0.80)
         )
 
         /// Accented and vibrant rendering keep only alpha, so every role is the
@@ -90,7 +92,7 @@ enum JARVISNeuralCoreConnectome {
         )
 
         init(usesFullColor: Bool) {
-            self = usesFullColor ? Self.amber : Self.accented
+            self = usesFullColor ? Self.silver : Self.accented
         }
     }
 

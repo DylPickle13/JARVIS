@@ -57,7 +57,6 @@ import JARVISKit
             }
         }
 
-        let states = [JARVISNeuralCoreTelemetry(cached: nil, placeholder: true), JARVISNeuralCoreTelemetry(cached: nil)]
         for (name, layout, size) in [
             ("iphone", JARVISNeuralCoreLayout.phone, CGSize(width: 360, height: 170)),
             ("iphone-small", .phone, CGSize(width: 329, height: 155)),
@@ -68,7 +67,7 @@ import JARVISKit
             for phase in [0.0, 0.19, 0.50, 0.81] {
                 let complete = render(ZStack {
                     Color.black
-                    JARVISNeuralCoreArtwork(telemetry: states[0], layout: layout, motionPhase: phase, allowsMotion: true)
+                    JARVISNeuralCoreArtwork(layout: layout, motionPhase: phase, allowsMotion: true)
                 }, size: size)
                 let split = render(ZStack(alignment: .topLeading) {
                     Color.black
@@ -82,17 +81,10 @@ import JARVISKit
                 // (the glass limb) missing, so 0.1 separates the two with room for noise.
                 check(delta < 0.1, "Split/complete compositing mismatch \(name): \(delta)")
                 if phase == 0.19 { try save(complete, name + "-connectome") }
-
-                // Nothing drawn may depend on telemetry: it feeds accessibility only.
-                let signalLost = render(ZStack {
-                    Color.black
-                    JARVISNeuralCoreArtwork(telemetry: states[1], layout: layout, motionPhase: phase, allowsMotion: true)
-                }, size: size)
-                check(same(complete, signalLost), "Artwork must not vary with telemetry or freshness: \(name)")
             }
 
-            let frozenA = render(JARVISNeuralCoreArtwork(telemetry: states[0], layout: layout, motionPhase: 0, allowsMotion: false), size: size)
-            let frozenB = render(JARVISNeuralCoreArtwork(telemetry: states[0], layout: layout, motionPhase: 0.81, allowsMotion: false), size: size)
+            let frozenA = render(JARVISNeuralCoreArtwork(layout: layout, motionPhase: 0, allowsMotion: false), size: size)
+            let frozenB = render(JARVISNeuralCoreArtwork(layout: layout, motionPhase: 0.81, allowsMotion: false), size: size)
             check(same(frozenA, frozenB), "Disabled motion must remain phase-independent")
             try save(frozenA, name + "-static")
 
@@ -154,28 +146,22 @@ import JARVISKit
                 JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: 0.19, layerSet: .complete)
             }, size: size)
             let coreBytes = pixels(visibleCore)
-            // Full colour is the owner-selected amber: warm everywhere it is lit.
-            var amber = 0, cold = 0
-            for index in stride(from: 0, to: coreBytes.count, by: 4) {
-                let red = Int(coreBytes[index]), green = Int(coreBytes[index+1]), blue = Int(coreBytes[index+2])
-                guard max(red, green, blue) > 24 else { continue }
-                if red + 3 < green || green + 3 < blue { cold += 1 }
-                if red - blue > 50 { amber += 1 }
-            }
-            check(cold == 0, "Full-colour artwork must stay warm everywhere it is lit: \(cold) cold pixels")
-            check(amber > 100, "Full-colour artwork must be visibly amber: \(amber)")
-
-            // Accented and vibrant rendering keep only alpha, so that palette is monochrome.
+            // Owner decision: the original silver-white in every mode. Full colour
+            // and accented (alpha-only) rendering must both be monochrome.
             let accented = pixels(render(Accented(phase: 0.19), size: size))
-            var channelSpread = 0
-            for index in stride(from: 0, to: accented.count, by: 4) {
-                let red = Int(accented[index]), green = Int(accented[index+1]), blue = Int(accented[index+2])
-                channelSpread = max(channelSpread, max(red, green, blue) - min(red, green, blue))
+            for (label, data) in [("fullColor", coreBytes), ("accented", accented)] {
+                var channelSpread = 0, lit = 0
+                for index in stride(from: 0, to: data.count, by: 4) {
+                    let red = Int(data[index]), green = Int(data[index+1]), blue = Int(data[index+2])
+                    channelSpread = max(channelSpread, max(red, green, blue) - min(red, green, blue))
+                    if min(red, green, blue) > 200 { lit += 1 }
+                }
+                // SwiftUI gradient/blur colour conversion has small 8-bit rounding
+                // differences; this is not a native accented-mode test.
+                print("\(name) \(label) max RGB spread=\(channelSpread) near-white pixels=\(lit)")
+                check(channelSpread <= 4, "\(label) render must stay monochrome: spread \(channelSpread)")
+                check(lit > 20, "\(label) render must reach the original silver-white highlights: \(lit)")
             }
-            // SwiftUI gradient/blur colour conversion has small 8-bit rounding
-            // differences; this is not a native accented-mode test.
-            print("\(name) accented max RGB spread=\(channelSpread)")
-            check(channelSpread <= 4, "Accented render exceeded conversion tolerance: \(channelSpread)")
 
             let w = visibleCore.width
             for (label, data) in [("fullColor", coreBytes), ("accented", accented)] {
@@ -185,7 +171,7 @@ import JARVISKit
                 check(sides > 0.01 && centre > sides*3, "Centre must dominate non-empty sides")
             }
         }
-        print("PASS: \(assertions) Neural Core native-render assertions; footprints, layers, telemetry independence, static fallback, phase invariance, loop closure, level brightness, transparency, amber and accented palettes and centre dominance. Native OS/animation/memory/energy acceptance remains separate.")
+        print("PASS: \(assertions) Neural Core native-render assertions; footprints, layers, static fallback, phase invariance, loop closure, level brightness, transparency, monochrome silver palettes and centre dominance. Native OS/animation/memory/energy acceptance remains separate.")
     }
 }
 

@@ -34,9 +34,8 @@ enum JARVISNeuralCoreArtworkLayerSet {
 /// One complete native-vector frame for the iPhone medium widget and Watch
 /// rectangular complication. Every phase is independently balanced because
 /// the system may freeze or suppress the timer-text frame selector at any time.
-/// Telemetry feeds the spoken accessibility label only; nothing drawn depends on it.
+/// It takes no status: nothing drawn or spoken depends on cached state.
 struct JARVISNeuralCoreArtwork: View {
-    let telemetry: JARVISNeuralCoreTelemetry
     let layout: JARVISNeuralCoreLayout
     let motionPhase: Double
     let allowsMotion: Bool
@@ -45,7 +44,6 @@ struct JARVISNeuralCoreArtwork: View {
     let includesWordmark: Bool
 
     init(
-        telemetry: JARVISNeuralCoreTelemetry,
         layout: JARVISNeuralCoreLayout,
         motionPhase: Double,
         allowsMotion: Bool,
@@ -53,7 +51,6 @@ struct JARVISNeuralCoreArtwork: View {
         layerSet: JARVISNeuralCoreArtworkLayerSet = .complete,
         includesWordmark: Bool = true
     ) {
-        self.telemetry = telemetry
         self.layout = layout
         self.motionPhase = motionPhase
         self.allowsMotion = allowsMotion
@@ -119,7 +116,7 @@ struct JARVISNeuralCoreArtwork: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(JARVISNeuralCoreAccessibility.label(for: telemetry))
+            .accessibilityLabel(JARVISNeuralCoreAccessibility.label)
             .accessibilityHint(JARVISNeuralCoreAccessibility.hint(for: layout))
             .accessibilityHidden(hidesAccessibility)
         }
@@ -180,7 +177,7 @@ struct JARVISNeuralCoreWordmark: View {
                 .padding(.leading, 15 * scale)
                 .padding(.top, 12.5 * scale)
                 .widgetAccentable()
-                // The brand label is public decoration, never telemetry.
+                // The brand label is public decoration, never status.
                 // Keep it visible if WidgetKit redacts stale snapshots.
                 .unredacted()
         }
@@ -188,22 +185,8 @@ struct JARVISNeuralCoreWordmark: View {
 }
 
 enum JARVISNeuralCoreAccessibility {
-    static func label(for telemetry: JARVISNeuralCoreTelemetry) -> String {
-        guard !telemetry.signalLost else { return "JARVIS, signal lost" }
-        var values = ["JARVIS online"]
-        if let sessions = telemetry.piSessions {
-            values.append("\(sessions) active Pi \(sessions == 1 ? "session" : "sessions")")
-        }
-        let plugsOn = telemetry.plugStates.filter { $0 == .on }.count
-        values.append("\(plugsOn) plugs on")
-        if let quota = telemetry.codexRemainingPercent {
-            values.append("Codex \(Int(quota.rounded())) percent remaining")
-        }
-        if let pm25 = telemetry.pm25 {
-            values.append("PM 2.5 is \(pm25)")
-        }
-        return values.joined(separator: ", ")
-    }
+    /// Owner decision: VoiceOver names the widget and speaks no status.
+    static let label = "JARVIS Neural Core"
 
     static func hint(for layout: JARVISNeuralCoreLayout) -> String {
         layout == .phone ? "Opens the JARVIS dashboard" : "Opens the JARVIS Pi terminal"

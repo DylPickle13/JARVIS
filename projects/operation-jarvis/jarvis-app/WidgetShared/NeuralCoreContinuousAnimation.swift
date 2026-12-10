@@ -169,7 +169,6 @@ struct JARVISNeuralCoreContinuousArtwork: View {
                 }
             } else {
                 JARVISNeuralCoreArtwork(
-                    telemetry: telemetry,
                     layout: layout,
                     motionPhase: basePhase,
                     allowsMotion: allowsMotion,
@@ -196,7 +195,7 @@ struct JARVISNeuralCoreContinuousArtwork: View {
             )
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(JARVISNeuralCoreAccessibility.label(for: telemetry))
+        .accessibilityLabel(JARVISNeuralCoreAccessibility.label)
         .accessibilityHint(JARVISNeuralCoreAccessibility.hint(for: layout))
     }
 }

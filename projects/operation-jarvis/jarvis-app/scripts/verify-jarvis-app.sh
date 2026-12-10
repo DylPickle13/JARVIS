@@ -1190,12 +1190,14 @@ grep -q 'JARVISNeuralCoreContinuousMotionPolicy.decision' WidgetShared/NeuralCor
 reject_match 'telemetry freshness must not disable the outer Neural Core selector' -qsF '&& !telemetry.signalLost' WidgetShared/NeuralCoreContinuousAnimation.swift
 grep -q 'JARVISNeuralCoreArtworkMotionPolicy.isMotionEnabled' WidgetShared/NeuralCoreArtwork.swift
 reject_match 'telemetry freshness must not collapse selected Watch frames to the static phase' -qsF '&& !telemetry.signalLost' WidgetShared/NeuralCoreArtwork.swift
-# The sole remaining signalLost reference is the truthful accessibility label;
-# decorative phase, density, energy, and luminance must not branch on freshness.
-[[ "$(grep -Fc 'telemetry.signalLost' WidgetShared/NeuralCoreArtwork.swift)" == "1" ]]
-# Owner decision: the artwork shows no telemetry. The drawing sources never
-# mention it, so no status value can reach a pixel.
-reject_match 'Connectome artwork must take no telemetry' -qsi 'telemetry' WidgetShared/NeuralCoreConnectome.swift WidgetShared/NeuralCoreConnectomeGeometry.swift
+# Owner decisions: the artwork shows no telemetry and VoiceOver speaks no
+# status. The artwork sources never mention it, so no status value can reach
+# a pixel or the spoken label; the continuous view keeps it for diagnostics only.
+reject_match 'Neural Core artwork must take no telemetry' -qsi 'telemetry' WidgetShared/NeuralCoreArtwork.swift WidgetShared/NeuralCoreConnectome.swift WidgetShared/NeuralCoreConnectomeGeometry.swift
+grep -q 'static let label = "JARVIS Neural Core"' WidgetShared/NeuralCoreArtwork.swift
+[[ "$(grep -c 'accessibilityLabel(JARVISNeuralCoreAccessibility.label)' WidgetShared/NeuralCoreContinuousAnimation.swift)" == "1" ]]
+# Owner decision: the original monochrome silver-white, never a hue.
+reject_match 'Neural Core full colour must stay monochrome silver-white' -Eq 'Color\(red:' WidgetShared/NeuralCoreConnectome.swift
 grep -q 'case luminanceReduced' JARVISKit/Sources/JARVISKit/NeuralCoreMotion.swift
 grep -q 'case reduceMotion' JARVISKit/Sources/JARVISKit/NeuralCoreMotion.swift
 grep -q 'case fontUnavailable' JARVISKit/Sources/JARVISKit/NeuralCoreMotion.swift
@@ -1263,7 +1265,7 @@ assert "phase" not in static_block.replace("case .phaseArtwork", "")
 assert "phase:" not in foreground_block
 # One design on both surfaces: the canvas never branches on the layout.
 assert "layout == .phone" not in canvas and "layout == .watch" not in canvas
-# Decoration takes no telemetry; it reaches the accessibility label only.
+# Decoration takes no telemetry (checked across the artwork sources above).
 frame = source.split("struct JARVISNeuralCoreFrameArtwork", 1)[1].split("struct JARVISNeuralCoreWordmark", 1)[0]
 assert "telemetry" not in frame and "telemetry" not in canvas
 continuous = Path("WidgetShared/NeuralCoreContinuousAnimation.swift").read_text().split("private struct JARVISNeuralCoreSelectorGeneration", 1)[0]
