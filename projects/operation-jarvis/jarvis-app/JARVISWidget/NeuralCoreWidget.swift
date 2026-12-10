@@ -40,7 +40,7 @@ struct JARVISNeuralCoreWidget: Widget {
             JARVISNeuralCoreWidgetView(entry: entry)
         }
         .configurationDisplayName("JARVIS Neural Core")
-        .description("An animated, state-reactive JARVIS projection. Tap to open JARVIS Home.")
+        .description("An animated JARVIS neural core. Tap to open JARVIS Home.")
         .supportedFamilies([.systemMedium])
         .contentMarginsDisabled()
     }

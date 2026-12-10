@@ -40,7 +40,7 @@ struct JARVISWatchNeuralCoreWidget: Widget {
             JARVISWatchNeuralCoreWidgetView(entry: entry)
         }
         .configurationDisplayName("JARVIS Neural Core")
-        .description("A transparent animated Cathedral driven by cached JARVIS state.")
+        .description("A transparent animated JARVIS neural core. Tap to open the terminal.")
         .supportedFamilies([.accessoryRectangular])
         .contentMarginsDisabled()
     }

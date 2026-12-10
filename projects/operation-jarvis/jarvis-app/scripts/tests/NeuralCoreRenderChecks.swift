@@ -27,6 +27,13 @@ import JARVISKit
         func difference(_ lhs: [UInt8], _ rhs: [UInt8]) -> Double {
             zip(lhs, rhs).reduce(0.0) { $0 + Double(abs(Int($1.0)-Int($1.1))) } / Double(lhs.count)
         }
+        /// Whether two renders show the same picture. Repeated host renders of one
+        /// unchanged view occasionally differ by a single level in a few hundred
+        /// bytes (measured mean difference up to 0.001), so byte equality would be
+        /// flaky. A genuine dependence moves this by two orders of magnitude more.
+        func same(_ lhs: CGImage, _ rhs: CGImage) -> Bool {
+            difference(pixels(lhs), pixels(rhs)) < 0.02
+        }
         func save(_ image: CGImage, _ name: String) throws {
             try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name + ".png"))
         }
@@ -37,148 +44,150 @@ import JARVISKit
             check(image.width == Int(size.width*2) && image.height == Int(size.height*2), "Changed widget footprint")
             return image
         }
-        let states = [JARVISNeuralCoreTelemetry(cached: nil, placeholder: true), JARVISNeuralCoreTelemetry(cached: nil)]
+        /// Mean red level over a band of columns.
+        func mean(_ data: [UInt8], _ image: CGImage, from: Int, to: Int) -> Double {
+            var sum = 0.0
+            for y in 0..<image.height { for x in from..<to { sum += Double(data[(y*image.width+x)*4]) } }
+            return sum / Double(image.height*(to-from))
+        }
+        func scene(_ layout: JARVISNeuralCoreLayout, _ phase: Double) -> some View {
+            ZStack {
+                Color.black
+                JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: phase, layerSet: .phaseArtwork)
+            }
+        }
+
         for (name, layout, size) in [
             ("iphone", JARVISNeuralCoreLayout.phone, CGSize(width: 360, height: 170)),
             ("iphone-small", .phone, CGSize(width: 329, height: 155)),
             ("watch", .watch, CGSize(width: 172, height: 76)),
             ("watch-small", .watch, CGSize(width: 150, height: 64))
         ] {
-            for fullColor in [false, true] {
-                for frameCount in [JARVISNeuralCoreMotion.phoneContinuousFrameCount, JARVISNeuralCoreMotion.watchContinuousFrameCount] {
-                for index in 0..<frameCount {
-                    let phase = CGFloat(index)/CGFloat(frameCount)
-                    let original = render(SharedRampComparison(phase: phase, shared: false, fullColor: fullColor), size: size)
-                    let shared = render(SharedRampComparison(phase: phase, shared: true, fullColor: fullColor), size: size)
-                    let delta = difference(pixels(original), pixels(shared))
-                    check(delta < 0.1, "Shared ramp must preserve every authored pulse frame: \(name)/\(index) delta=\(delta)")
-                }
-                }
+            // The selector stack's three layers must compose to the complete artwork.
+            for phase in [0.0, 0.19, 0.50, 0.81] {
+                let complete = render(ZStack {
+                    Color.black
+                    JARVISNeuralCoreArtwork(layout: layout, motionPhase: phase, allowsMotion: true)
+                }, size: size)
+                let split = render(ZStack(alignment: .topLeading) {
+                    Color.black
+                    JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: phase, layerSet: .staticBackground)
+                    JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: phase, layerSet: .phaseArtwork)
+                    JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: phase, layerSet: .staticForeground)
+                    JARVISNeuralCoreWordmark(layout: layout)
+                }, size: size)
+                let delta = difference(pixels(complete), pixels(split))
+                // Measured 0 when correct and 0.37 or more with the faintest layer
+                // (the glass limb) missing, so 0.1 separates the two with room for noise.
+                check(delta < 0.1, "Split/complete compositing mismatch \(name): \(delta)")
+                if phase == 0.19 { try save(complete, name + "-connectome") }
             }
-            for (stateIndex, telemetry) in states.enumerated() {
-                for phase in [0.0, 0.19, 0.50, 0.81] {
-                    let complete = render(ZStack {
-                        Color.black
-                        JARVISNeuralCoreArtwork(telemetry: telemetry, layout: layout, motionPhase: phase, allowsMotion: true)
-                    }, size: size)
-                    let split = render(ZStack(alignment: .topLeading) {
-                        Color.black
-                        JARVISNeuralCoreFrameArtwork(telemetry: telemetry, layout: layout, motionPhase: phase, layerSet: .staticBackground)
-                        JARVISNeuralCoreFrameArtwork(telemetry: telemetry, layout: layout, motionPhase: phase, layerSet: .phaseArtwork)
-                        JARVISNeuralCoreFrameArtwork(telemetry: telemetry, layout: layout, motionPhase: phase, layerSet: .staticForeground)
-                        JARVISNeuralCoreWordmark(layout: layout)
-                    }, size: size)
-                    let delta = difference(pixels(complete), pixels(split))
-                    check(delta < 1.5, "Split/complete compositing mismatch \(name): \(delta)")
-                    if stateIndex == 0 && phase == 0.19 { try save(complete, name + "-c2-vibrant") }
-                }
-            }
-            let frozenA = render(JARVISNeuralCoreArtwork(telemetry: states[0], layout: layout, motionPhase: 0, allowsMotion: false), size: size)
-            let frozenB = render(JARVISNeuralCoreArtwork(telemetry: states[0], layout: layout, motionPhase: 0.81, allowsMotion: false), size: size)
-            check(pixels(frozenA) == pixels(frozenB), "Disabled motion must remain phase-independent")
+
+            let frozenA = render(JARVISNeuralCoreArtwork(layout: layout, motionPhase: 0, allowsMotion: false), size: size)
+            let frozenB = render(JARVISNeuralCoreArtwork(layout: layout, motionPhase: 0.81, allowsMotion: false), size: size)
+            check(same(frozenA, frozenB), "Disabled motion must remain phase-independent")
             try save(frozenA, name + "-static")
+
             for layer in [JARVISNeuralCoreArtworkLayerSet.staticBackground, .staticForeground] {
-                let a = render(JARVISNeuralCoreFrameArtwork(telemetry: states[0], layout: layout, motionPhase: 0, layerSet: layer), size: size)
-                let b = render(JARVISNeuralCoreFrameArtwork(telemetry: states[1], layout: layout, motionPhase: 0.81, layerSet: layer), size: size)
-                check(pixels(a) == pixels(b), "Hoisted C2 decoration must not vary with phase or freshness")
+                let a = render(JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: 0, layerSet: layer), size: size)
+                let b = render(JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: 0.81, layerSet: layer), size: size)
+                check(same(a, b), "Hoisted layers must not vary with phase")
             }
-            let pulseA = render(Impulses(phase: 0), size: size)
-            let pulseB = render(Impulses(phase: 0.25), size: size)
-            let pulseLoop = render(Impulses(phase: 1), size: size)
-            let aBytes = pixels(pulseA), bBytes = pixels(pulseB)
-            check(aBytes != bBytes, "Side pulses must actually change with selected phase")
-            check(aBytes == pixels(pulseLoop), "Beam motion must loop continuously")
-            for range in [0..<pulseA.width/3, pulseA.width*2/3..<pulseA.width] {
+
+            // Motion: scenes differ, reach both outer sides, and close into a loop.
+            let sceneA = render(scene(layout, 0), size: size)
+            let sceneB = render(scene(layout, 0.25), size: size)
+            let aBytes = pixels(sceneA), bBytes = pixels(sceneB)
+            check(difference(aBytes, bBytes) > 0.5, "Scenes must actually change with selected phase")
+            check(same(sceneA, render(scene(layout, 1), size: size)), "Motion must loop")
+            for range in [0..<sceneA.width/3, sceneA.width*2/3..<sceneA.width] {
                 var changes = 0
-                for y in 0..<pulseA.height { for x in range {
-                    let index = (y*pulseA.width+x)*4
-                    if aBytes[index] != bBytes[index] { changes += 1 }
+                for y in 0..<sceneA.height { for x in range {
+                    let index = (y*sceneA.width+x)*4
+                    if abs(Int(aBytes[index]) - Int(bBytes[index])) > 8 { changes += 1 }
                 } }
                 check(changes > 10, "Motion must reach each visible outer side")
             }
-            try save(pulseA, name + "-beam-phase-a")
-            try save(pulseB, name + "-beam-phase-b")
-            // Dominance concerns the full visible core, not just its added shell.
+            // Arriving at the end of the loop must land on its beginning. The
+            // heartbeat is a deliberate sharp attack, so the heart is excluded.
+            let endBytes = pixels(render(scene(layout, 1 - 1e-6), size: size))
+            let radius = min(size.height*0.325, size.width*0.22) * 2
+            var wrapSum = 0.0, wrapCount = 0.0
+            for y in 0..<sceneA.height { for x in 0..<sceneA.width {
+                let dx = Double(x) - Double(sceneA.width)/2, dy = Double(y) - Double(sceneA.height)/2
+                guard (dx*dx + dy*dy).squareRoot() > Double(radius) * 0.70 else { continue }
+                let index = (y*sceneA.width+x)*4
+                wrapSum += Double(abs(Int(aBytes[index]) - Int(endBytes[index])))
+                wrapCount += 1
+            } }
+            print("\(name) loop wrap error outside heart=\(wrapSum/wrapCount)")
+            check(wrapSum/wrapCount < 0.05, "The loop must close without a jump: \(wrapSum/wrapCount)")
+            try save(sceneA, name + "-scene-phase-a")
+            try save(sceneB, name + "-scene-phase-b")
+
+            // Any frame the system freezes on must be a finished picture.
+            let levels = (0..<8).map { index -> Double in
+                let image = render(ZStack {
+                    Color.black
+                    JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: Double(index)/8, layerSet: .complete)
+                }, size: size)
+                return mean(pixels(image), image, from: 0, to: image.width)
+            }
+            let swing = (levels.max()! - levels.min()!) / levels.max()!
+            print("\(name) brightness swing across loop=\(swing)")
+            check(swing < 0.15, "Brightness must stay level across the loop: \(swing)")
+
+            // The Watch complication is drawn over the face: no opaque fill.
+            let clear = pixels(render(JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: 0.19, layerSet: .complete), size: size))
+            check(clear[3] == 0 && clear[clear.count - 1] == 0, "Artwork must leave its corners transparent")
+
             let visibleCore = render(ZStack {
                 Color.black
-                JARVISNeuralCoreFrameArtwork(telemetry: states[0], layout: layout, motionPhase: 0.19, layerSet: .complete)
+                JARVISNeuralCoreFrameArtwork(layout: layout, motionPhase: 0.19, layerSet: .complete)
             }, size: size)
-            for fullColor in [true, false] {
-                let beams = render(Decoration(shell: false, fullColor: fullColor), size: size)
-                let shell = render(Decoration(shell: true, fullColor: fullColor), size: size)
-                for image in [beams, shell] {
-                    let data = pixels(image)
-                    var channelSpread = 0
-                    for index in stride(from: 0, to: data.count, by: 4) {
-                        let red = Int(data[index]), green = Int(data[index+1]), blue = Int(data[index+2])
-                        channelSpread = max(channelSpread, max(red, green, blue) - min(red, green, blue))
-                    }
-                    // SwiftUI gradient/blur colour conversion has small 8-bit
-                    // rounding differences; this is not a native accented-mode test.
-                    print("\(name) fullColor=\(fullColor) max RGB spread=\(channelSpread)")
-                    check(channelSpread <= 4, "C2 monochrome render exceeded conversion tolerance: \(channelSpread)")
+            let coreBytes = pixels(visibleCore)
+            // Owner decision: the original silver-white in every mode. Full colour
+            // and accented (alpha-only) rendering must both be monochrome.
+            let accented = pixels(render(Accented(phase: 0.19), size: size))
+            for (label, data) in [("fullColor", coreBytes), ("accented", accented)] {
+                var channelSpread = 0, lit = 0
+                for index in stride(from: 0, to: data.count, by: 4) {
+                    let red = Int(data[index]), green = Int(data[index+1]), blue = Int(data[index+2])
+                    channelSpread = max(channelSpread, max(red, green, blue) - min(red, green, blue))
+                    if min(red, green, blue) > 200 { lit += 1 }
                 }
-                let beamBytes = pixels(beams), centreBytes = pixels(visibleCore)
-                func mean(_ data: [UInt8], from: Int, to: Int) -> Double {
-                    var sum = 0.0
-                    for y in 0..<beams.height { for x in from..<to { sum += Double(data[(y*beams.width+x)*4]) } }
-                    return sum / Double(beams.height*(to-from))
-                }
-                let w = beams.width
-                let sides = max(mean(beamBytes, from: 0, to: w/3), mean(beamBytes, from: w*2/3, to: w))
-                let centre = mean(centreBytes, from: w/3, to: w*2/3)
-                print("\(name) fullColor=\(fullColor) centre=\(centre) sides=\(sides) centre/sides=\(centre/sides)")
+                // SwiftUI gradient/blur colour conversion has small 8-bit rounding
+                // differences; this is not a native accented-mode test.
+                print("\(name) \(label) max RGB spread=\(channelSpread) near-white pixels=\(lit)")
+                check(channelSpread <= 4, "\(label) render must stay monochrome: spread \(channelSpread)")
+                check(lit > 20, "\(label) render must reach the original silver-white highlights: \(lit)")
+            }
+
+            let w = visibleCore.width
+            for (label, data) in [("fullColor", coreBytes), ("accented", accented)] {
+                let sides = max(mean(data, visibleCore, from: 0, to: w/3), mean(data, visibleCore, from: w*2/3, to: w))
+                let centre = mean(data, visibleCore, from: w/3, to: w*2/3)
+                print("\(name) \(label) centre=\(centre) sides=\(sides) centre/sides=\(centre/sides)")
                 check(sides > 0.01 && centre > sides*3, "Centre must dominate non-empty sides")
             }
         }
-        print("PASS: \(assertions) Neural Core native-render assertions; footprints, layers, static fallback, phase/freshness invariance, monochrome palette and centre dominance. Beam phases differ on both sides and loop; native OS/animation/energy acceptance remains separate.")
+        print("PASS: \(assertions) Neural Core native-render assertions; footprints, layers, static fallback, phase invariance, loop closure, level brightness, transparency, monochrome silver palettes and centre dominance. Native OS/animation/memory/energy acceptance remains separate.")
     }
 }
 
-private struct Decoration: View {
-    let shell: Bool
-    let fullColor: Bool
-    var body: some View {
-        ZStack {
-            Color.black
-            Canvas { context, size in
-                let r = min(size.height*0.325, size.width*0.22)
-                let palette = JARVISNeuralCoreC2Decoration.Palette(usesFullColor: fullColor)
-                if shell {
-                    JARVISNeuralCoreC2Decoration.drawShell(context: &context, center: CGPoint(x: size.width/2, y: size.height/2), radius: r, palette: palette)
-                } else {
-                    JARVISNeuralCoreC2Decoration.drawBeams(context: &context, size: size, radius: r, palette: palette)
-                }
-            }
-        }
-    }
-}
-
-private struct Impulses: View {
+/// The complete artwork in the palette used outside full-colour rendering.
+private struct Accented: View {
     let phase: CGFloat
     var body: some View {
         ZStack {
             Color.black
             Canvas { context, size in
-                JARVISNeuralCoreC2Decoration.drawImpulses(
-                    context: &context, size: size,
-                    radius: min(size.height*0.325, size.width*0.22),
-                    palette: .init(usesFullColor: true), phase: phase
-                )
+                let radius = min(size.height*0.325, size.width*0.22)
+                let palette = JARVISNeuralCoreConnectome.Palette(usesFullColor: false)
+                JARVISNeuralCoreConnectome.drawBackground(context: &context, size: size, radius: radius, palette: palette)
+                JARVISNeuralCoreConnectome.drawScene(context: &context, size: size, radius: radius, palette: palette, phase: phase)
+                JARVISNeuralCoreConnectome.drawForeground(context: &context, size: size, radius: radius, palette: palette)
             }
-        }
-    }
-}
-
-private struct SharedRampComparison: View {
-    let phase: CGFloat
-    let shared: Bool
-    let fullColor: Bool
-    var body: some View {
-        Canvas { context, size in
-            JARVISNeuralCoreC2Decoration.drawImpulses(context: &context, size: size,
-                radius: min(size.height*0.325, size.width*0.22),
-                palette: .init(usesFullColor: fullColor), phase: phase, sharesPulseShading: shared)
         }
     }
 }

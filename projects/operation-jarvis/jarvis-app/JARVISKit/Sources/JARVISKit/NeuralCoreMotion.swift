@@ -80,7 +80,7 @@ public enum JARVISNeuralCoreMotion {
         return continuousLoopDuration / Double(frameCount)
     }
 
-    /// Returns a normalized Cathedral phase for a frame in the continuous loop.
+    /// Returns a normalized artwork phase for a frame in the continuous loop.
     public static func continuousPhase(
         basePhase: Double,
         frameIndex: Int,

@@ -1,5 +1,35 @@
 # Native app build and operations
 
+## Neural Core Connectome — build 272 installed on both devices
+
+Owner request **“please install it on both now … and remove the voiceover”**,
+revised to **“keep the color of everything the exact same as it was before, not
+amber”**. Build **272** is installed build-271 app inputs plus the Connectome artwork
+in the original silver-white, with no drawn or spoken status and a version bump
+(commit `2ff575f` on `feat/neural-core-connectome`). Every other difference from 271's
+sealed inputs is documentation or Mac-side scripts that are not bundled. See
+[the candidate record](neural-core-connectome-candidate.md).
+
+Frozen validation passed **220 native tests, 391 shared cases (3 expected skips),
+46 terminal tests, 196 artwork assertions, the watchOS simulator build and the signed
+Release archive**. The existing Clipboard pixel-test exclusion is unchanged. All four
+bundles carry build 272 and team `5GB5BU49Q8`, pass strict `codesign` verification,
+have entitlements identical to 271, and are sealed in `payload-manifest.json`/
+`payload-seal.txt`. The dependency lock is unchanged and no portal or provisioning
+change was requested.
+
+The one-shot installer passed both-device read-only preflight (iPhone wired, Watch
+local network, both at 271), then installed and launched **272 once per device**,
+with independent version and running-process verification at **00:34 EST,
+December 10, 2026**. All 20 protected service records were unchanged, existing Pi
+panes were preserved, and no service restart or terminal input occurred.
+Exact signed **271** remains rollback. Physical acceptance remains owner review:
+widget appearance and animation, Watch memory headroom, Always-On, Reduce Motion
+and VoiceOver were not observed on the devices.
+
+Private artifact: `20261210T052631Z-build272-neural-core-connectome`
+(`deployment/result.json`, `DEPLOYED.txt`).
+
 ## Watch terminal box rendering — build 271 installed on both devices
 
 Owner request **“please deploy the fix”**. Build **271** is exact build-270 frozen
