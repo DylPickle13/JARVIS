@@ -2,7 +2,7 @@
   "title": "Razer DeathAdder Essential 2021 — application shortcuts",
   "rules": [
     {
-      "description": "Razer DeathAdder Essential: button4 Spotify, button5 Chrome; wheel click disabled",
+      "description": "Razer DeathAdder Essential: button4 Spotify, button5 Chrome; wheel click area screenshot to clipboard",
       "manipulators": [
         {
           "type": "basic",
@@ -19,7 +19,7 @@
         {
           "type": "basic",
           "from": {"pointing_button": "button3", "modifiers": {"optional": ["any"]}},
-          "to": [{"key_code": "vk_none"}],
+          "to": [{"key_code": "4", "modifiers": ["left_control", "left_command", "left_shift"]}],
           "conditions": [{"type": "device_if", "identifiers": [{"vendor_id": 5426, "product_id": 152, "is_pointing_device": true}]}]
         }
       ]

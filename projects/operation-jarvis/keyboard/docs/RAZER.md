@@ -5,10 +5,11 @@ No Razer app, OpenRazer driver, pip dependency, or extra resident service is use
 The existing custom Karabiner package is extended, not replaced with a different
 mouse-control app.
 
-## Status (deployed 2026-09-25; button mapping updated 2026-10-03)
+## Status (deployed 2026-09-25; button mapping updated 2026-12-10)
 
 - **Live:** side button `button4` launches/focuses Spotify; `button5`
-  launches/focuses Google Chrome. Wheel click (`button3`) remains suppressed.
+  launches/focuses Google Chrome. Wheel click (`button3`) sends ⌃⌘⇧4
+  (area screenshot to clipboard; owner confirmed working).
   The active rule matches `mappings/razer-app-launchers.json`; keyboard mappings,
   device settings and lighting automation remain unchanged. Karabiner reloaded
   the configuration and both launcher commands passed foreground checks.
@@ -70,7 +71,7 @@ retained for offline tests, not exposed as a write backend.
 | Logo lighting brightness | 0–100% | Yes, raw 0–255 and rounded percentage |
 | Sensitivity | X/Y 100–6400 DPI | Yes |
 | Polling rate | 125, 500, 1000 Hz | Yes |
-| Buttons | Karabiner: button4 Spotify, button5 Chrome; wheel click disabled | EventViewer when authorized |
+| Buttons | Karabiner: button4 Spotify, button5 Chrome; wheel click area screenshot to clipboard | EventViewer when authorized |
 
 Lighting writes and brightness/DPI/polling queries have been acknowledged on this
 unit. The owner visually confirmed breathing and normal clicking/scrolling.
@@ -196,7 +197,7 @@ Interface 0, feature report ID 0, 90 bytes (no synthetic ID prefix in native IOK
 Lighting transaction `3f`; DPI/poll transaction `ff`. Logo LED `04`;
 XOR bytes 2–87 at byte 88. Read-only query opcodes are allowlisted individually.
 
-To undo app shortcuts and wheel-click suppression, remove or disable the named
+To undo app shortcuts and the wheel-click screenshot shortcut, remove or disable the named
 Razer rule in Karabiner Complex Modifications. To restore the former all-three-button
 suppression instead, replace only this rule with the alternative documented in
 [mappings](../mappings/README.md); do not enable both overlapping rules.

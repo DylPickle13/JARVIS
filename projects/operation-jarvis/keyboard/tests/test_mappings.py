@@ -35,8 +35,12 @@ class RazerApplicationMappingTests(unittest.TestCase):
             [{"shell_command": "/usr/bin/open -b com.google.Chrome"}],
         )
 
-    def test_wheel_click_remains_disabled(self):
-        self.assertEqual(self.by_button["button3"]["to"], [{"key_code": "vk_none"}])
+    def test_wheel_click_captures_area_screenshot_to_clipboard(self):
+        # Control-Command-Shift-4: macOS area selection, copied to the clipboard.
+        self.assertEqual(
+            self.by_button["button3"]["to"],
+            [{"key_code": "4", "modifiers": ["left_control", "left_command", "left_shift"]}],
+        )
 
     def test_only_exact_razer_pointing_device_matches(self):
         for manipulator in self.manipulators:
