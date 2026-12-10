@@ -39,7 +39,8 @@ targets:
           - "Info.plist"
       - path: HostAppIntents
       - path: WidgetShared/NeuralCoreArtwork.swift
-      - path: WidgetShared/NeuralCoreC2Decoration.swift
+      - path: WidgetShared/NeuralCoreConnectome.swift
+      - path: WidgetShared/NeuralCoreConnectomeGeometry.swift
     dependencies:
       - package: JARVISKit
       - package: SwiftTerm

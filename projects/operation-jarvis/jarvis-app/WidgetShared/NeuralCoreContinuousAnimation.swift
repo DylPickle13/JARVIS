@@ -5,7 +5,7 @@ import SwiftUI
 import JARVISKit
 
 /// Registers the tiny alternating-glyph font used only as an alpha mask. The
-/// Cathedral frames themselves remain native procedural SwiftUI geometry.
+/// Connectome frames themselves remain native procedural SwiftUI geometry.
 enum JARVISWidgetTimerAnimationFont {
     static let postScriptName = "FillRect-Regular"
     static let resourceName = "FillRect-Regular"
@@ -89,7 +89,6 @@ struct JARVISNeuralCoreContinuousArtwork: View {
                             // serializing redundant full-artwork wrappers. Each
                             // Watch scene receives explicit size before its mask.
                             JARVISNeuralCoreAnimationFrame(
-                                telemetry: telemetry,
                                 layout: layout,
                                 motionPhase: basePhase,
                                 layerSet: .staticBackground
@@ -97,7 +96,6 @@ struct JARVISNeuralCoreContinuousArtwork: View {
 
                             ForEach(0..<layout.continuousFrameCount, id: \.self) { index in
                                 JARVISNeuralCoreAnimationFrame(
-                                    telemetry: telemetry,
                                     layout: layout,
                                     motionPhase: JARVISNeuralCoreMotion.continuousPhase(
                                         basePhase: JARVISNeuralCoreMotion.continuousSynchronizedBasePhase,
@@ -122,10 +120,9 @@ struct JARVISNeuralCoreContinuousArtwork: View {
                             }
                         } else {
                             // Phone keeps 48 authored phases at nominal 24 FPS.
-                            // Its lightweight wrapper and the common static halo avoid
+                            // Its lightweight wrapper and the common static layers avoid
                             // redundant view work without changing any moving layer.
                             JARVISNeuralCoreAnimationFrame(
-                                telemetry: telemetry,
                                 layout: layout,
                                 motionPhase: basePhase,
                                 layerSet: .staticBackground
@@ -133,7 +130,6 @@ struct JARVISNeuralCoreContinuousArtwork: View {
 
                             ForEach(0..<layout.continuousFrameCount, id: \.self) { index in
                                 JARVISNeuralCoreAnimationFrame(
-                                    telemetry: telemetry,
                                     layout: layout,
                                     motionPhase: JARVISNeuralCoreMotion.continuousPhase(
                                         basePhase: JARVISNeuralCoreMotion.continuousSynchronizedBasePhase,
@@ -156,10 +152,9 @@ struct JARVISNeuralCoreContinuousArtwork: View {
                             }
                         }
 
-                        // The approved C2 foreground is static decoration. Hoist it
-                        // once, after all existing moving layers on either platform.
+                        // The glass limb is static decoration. Hoist it once, after
+                        // all moving layers on either platform.
                         JARVISNeuralCoreAnimationFrame(
-                            telemetry: telemetry,
                             layout: layout,
                             motionPhase: basePhase,
                             layerSet: .staticForeground
@@ -235,14 +230,12 @@ private struct JARVISNeuralCoreMotionDiagnostic: View {
 }
 
 private struct JARVISNeuralCoreAnimationFrame: View {
-    let telemetry: JARVISNeuralCoreTelemetry
     let layout: JARVISNeuralCoreLayout
     let motionPhase: Double
     let layerSet: JARVISNeuralCoreArtworkLayerSet
 
     var body: some View {
         JARVISNeuralCoreFrameArtwork(
-            telemetry: telemetry,
             layout: layout,
             motionPhase: motionPhase,
             layerSet: layerSet

@@ -1193,8 +1193,9 @@ reject_match 'telemetry freshness must not collapse selected Watch frames to the
 # The sole remaining signalLost reference is the truthful accessibility label;
 # decorative phase, density, energy, and luminance must not branch on freshness.
 [[ "$(grep -Fc 'telemetry.signalLost' WidgetShared/NeuralCoreArtwork.swift)" == "1" ]]
-grep -q 'private var decorativeEnergy: CGFloat { 1 }' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'private var coreStrength: Double { 1 }' WidgetShared/NeuralCoreArtwork.swift
+# Owner decision: the artwork shows no telemetry. The drawing sources never
+# mention it, so no status value can reach a pixel.
+reject_match 'Connectome artwork must take no telemetry' -qsi 'telemetry' WidgetShared/NeuralCoreConnectome.swift WidgetShared/NeuralCoreConnectomeGeometry.swift
 grep -q 'case luminanceReduced' JARVISKit/Sources/JARVISKit/NeuralCoreMotion.swift
 grep -q 'case reduceMotion' JARVISKit/Sources/JARVISKit/NeuralCoreMotion.swift
 grep -q 'case fontUnavailable' JARVISKit/Sources/JARVISKit/NeuralCoreMotion.swift
@@ -1219,24 +1220,15 @@ grep -q '40 nominal-20-FPS selector scenes' WidgetShared/NeuralCoreContinuousAni
 reject_match 'phone Neural Core motion must not be disabled by a host rendering-mode classification' -qsF 'layout != .phone || renderingMode == .fullColor' WidgetShared/NeuralCoreContinuousAnimation.swift
 grep -q 'JARVISNeuralCoreFrameArtwork' WidgetShared/NeuralCoreContinuousAnimation.swift
 grep -q '.widgetAccentable(true)' WidgetShared/NeuralCoreArtwork.swift
-reject_match 'live Cathedral frames must not use extra blend passes' -Eq '\.blendMode\(|\.compositingGroup\(' WidgetShared/NeuralCoreContinuousAnimation.swift
-reject_match 'live Cathedral Canvas must not paint an opaque phone fill' -Eq 'fillsBackground|widgetAccentable\(false\)' WidgetShared/NeuralCoreArtwork.swift
+reject_match 'live Neural Core frames must not use extra blend passes' -Eq '\.blendMode\(|\.compositingGroup\(' WidgetShared/NeuralCoreContinuousAnimation.swift
+reject_match 'live Neural Core Canvas must not paint an opaque phone fill' -Eq 'fillsBackground|widgetAccentable\(false\)' WidgetShared/NeuralCoreArtwork.swift
 grep -q 'var radiusFactor: CGFloat { 0.325 }' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'var latitudeCount: Int { 11 }' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'var longitudeCount: Int { 13 }' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'var filamentCount: Int { 92 }' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'var particleCount: Int { 78 }' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'var rayCount: Int { 28 }' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'var columnCount: Int { 11 }' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'func lineScale(for radius: CGFloat)' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'func detailScale(for radius: CGFloat)' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'func curveSegments(watch _: Int, phone: Int)' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'layout.curveSegments(watch: 46, phone: 44)' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'layout.curveSegments(watch: 9, phone: 8)' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'layout.curveSegments(watch: 5, phone: 5)' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'layout.curveSegments(watch: 10, phone: 10)' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'layout.curveSegments(watch: 12, phone: 12)' WidgetShared/NeuralCoreArtwork.swift
-reject_match 'phone Cathedral curves must retain archive-safe physical tessellation' -Eq 'layout == \.watch \? (34 : 64|30 : 56|46 : 82|38 : 72|24 : 46|9 : 14)' WidgetShared/NeuralCoreArtwork.swift
+# One canonical density on both surfaces.
+grep -Fq 'static let shell = Lattice(symmetry: 7, perWedge: 17, seed: 0xA11CE, neighbors: 3, heightLimit: 0.95)' WidgetShared/NeuralCoreConnectomeGeometry.swift
+grep -Fq 'static let kernel = Lattice(symmetry: 5, perWedge: 6, seed: 0xBEE5, neighbors: 2, heightLimit: 0.85)' WidgetShared/NeuralCoreConnectomeGeometry.swift
+grep -Fq 'static let fibresPerSide = 14' WidgetShared/NeuralCoreConnectomeGeometry.swift
+# arm64_32 Watch hardware has a 32-bit Int: no shift may assume 64 bits.
+reject_match 'Connectome geometry must stay within 32-bit Int' -Eq '1 << (3[2-9]|[4-6][0-9])' WidgetShared/NeuralCoreConnectomeGeometry.swift WidgetShared/NeuralCoreConnectome.swift
 grep -q 'JARVISNeuralCoreWordmark(layout: layout)' WidgetShared/NeuralCoreContinuousAnimation.swift
 # The complete wrapper is retained for the frozen fallback. Live frames reuse
 # outer policy/geometry; Watch supplies explicit dimensions and interpolation.
@@ -1250,64 +1242,55 @@ python3 -c 'from pathlib import Path; s=Path("WidgetShared/NeuralCoreArtwork.swi
 grep -q 'case staticBackground' WidgetShared/NeuralCoreArtwork.swift
 grep -q 'case phaseArtwork' WidgetShared/NeuralCoreArtwork.swift
 reject_match 'Watch and phone must not use visually divergent Canvas layer sets' -Eq 'case watchStatic|case watchMotion|layerSet: \.watch' WidgetShared/NeuralCoreArtwork.swift WidgetShared/NeuralCoreContinuousAnimation.swift
-grep -q 'private static let pseudoCache: \[CGFloat\]' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'static func rotatedEllipsePath(' WidgetShared/NeuralCoreArtwork.swift
-grep -q 'static func arcPath(' WidgetShared/NeuralCoreArtwork.swift
-reject_match 'optimized Cathedral geometry must not restore temporary arc/ellipse point arrays' -Eq 'rotatedEllipsePoints|arcPoints' WidgetShared/NeuralCoreArtwork.swift
-reject_match 'Watch artwork must retain the same firing and particle glows as phone artwork' -Eq 'trailIndex == 0 && layout|twinkle > 0\.80 && layout' WidgetShared/NeuralCoreArtwork.swift
 python3 - <<'PY'
 from pathlib import Path
 source = Path("WidgetShared/NeuralCoreArtwork.swift").read_text()
-static_start = source.index("case .staticBackground:")
-phase_start = source.index("case .phaseArtwork:", static_start)
-phase_end = source.index("case .staticForeground:", phase_start)
-foreground_end = source.index("\n            }\n        }\n    }", phase_end)
-foreground_block = source[phase_end:foreground_end]
-assert foreground_block.count("JARVISNeuralCoreC2Decoration.drawShell(") == 1
-static_block = source[static_start:phase_start]
-phase_block = source[phase_start:phase_end]
-assert static_block.count("drawHalo(") == 1
-assert "drawHalo(" not in phase_block
-assert static_block.count("JARVISNeuralCoreC2Decoration.drawBeams(") == 1
-assert "JARVISNeuralCoreC2Decoration.drawBeams(" not in phase_block
-assert "JARVISNeuralCoreC2Decoration.drawShell(" not in phase_block
-assert phase_block.count("JARVISNeuralCoreC2Decoration.drawImpulses(") == 1
-assert source.count("JARVISNeuralCoreC2Decoration.drawImpulses(") == 2
-assert source.count("JARVISNeuralCoreC2Decoration.drawBeams(") == 2
-assert source.count("JARVISNeuralCoreC2Decoration.drawShell(") == 2
+canvas = source[source.index("private struct JARVISNeuralCoreCanvas"):]
+complete = canvas[canvas.index("case .complete:"):canvas.index("case .staticBackground:")]
+static_block = canvas[canvas.index("case .staticBackground:"):canvas.index("case .phaseArtwork:")]
+phase_block = canvas[canvas.index("case .phaseArtwork:"):canvas.index("case .staticForeground:")]
+foreground_block = canvas[canvas.index("case .staticForeground:"):]
+layers = ["drawBackground(", "drawScene(", "drawForeground("]
+# The complete artwork is exactly the three layers, back to front.
+assert [complete.count("JARVISNeuralCoreConnectome." + call) for call in layers] == [1, 1, 1]
+positions = [complete.index(call) for call in layers]
+assert positions == sorted(positions)
+# Each split layer set draws its own layer and nothing else.
+for block, own in [(static_block, "drawBackground("), (phase_block, "drawScene("), (foreground_block, "drawForeground(")]:
+    assert [block.count(call) for call in layers] == [1 if call == own else 0 for call in layers]
+# Only the scene layer receives the selected phase.
+assert "phase" not in static_block.replace("case .phaseArtwork", "")
+assert "phase:" not in foreground_block
+# One design on both surfaces: the canvas never branches on the layout.
+assert "layout == .phone" not in canvas and "layout == .watch" not in canvas
+# Decoration takes no telemetry; it reaches the accessibility label only.
+frame = source.split("struct JARVISNeuralCoreFrameArtwork", 1)[1].split("struct JARVISNeuralCoreWordmark", 1)[0]
+assert "telemetry" not in frame and "telemetry" not in canvas
 continuous = Path("WidgetShared/NeuralCoreContinuousAnimation.swift").read_text().split("private struct JARVISNeuralCoreSelectorGeneration", 1)[0]
 assert continuous.count("layerSet: .staticForeground") == 1
 assert continuous.index("layerSet: .staticForeground") > continuous.rindex(".mask {")
 assert continuous.index("layerSet: .staticForeground") < continuous.index("JARVISNeuralCoreWordmark(layout: layout)")
-c2 = Path("WidgetShared/NeuralCoreC2Decoration.swift").read_text()
-for bounded in ["for i in 0..<24", "for j in 0..<3", "for i in 0..<18", "for i in 0..<112"]:
-    assert bounded in c2
-for forbidden in ["telemetry", "Date(", "Timer("]:
-    assert forbidden not in c2[c2.index("enum JARVISNeuralCoreC2Decoration"):]
-static_decor = c2.split("static func drawBeams(", 1)[1]
-assert "phase" not in static_decor
-impulses = c2.split("static func drawImpulses(", 1)[1].split("static func drawBeams(", 1)[0]
-assert "for index in [0, 4, 8, 12, 16, 20]" in impulses
-assert "for segment in 1...6" in impulses
-assert "addFilter" not in impulses and ".blur(" not in impulses
-assert "beam(index: index, side: side" in impulses
-assert "let alpha = 0.35" in c2
-assert "Double(0.26 + noise(i+99)*0.28)" in c2
-ordered = [
-    "drawCathedralArchitecture(", "drawWireframe(", "drawFilaments(",
-    "drawColumns(", "drawRadialCrown(", "drawParticles(",
-    "drawPlugAnchors(", "drawSegmentedQuotaRing(",
-    "drawReactorDischarges(", "drawCore(",
-]
-positions = [phase_block.index(call) for call in ordered]
-assert positions == sorted(positions)
-canvas_start = source.index("private struct JARVISMonochromeCathedralCanvas")
-canvas_end = source.index("private struct JARVISCathedralFilament", canvas_start)
-canvas = source[canvas_start:canvas_end]
-assert "layout == .phone" not in canvas
-# Only pulse gradient resource sharing may differ; geometry/density/cadence do not.
-assert canvas.count("sharesPulseShading: layout == .watch") == 2
-assert "layout == .watch" not in canvas.replace("sharesPulseShading: layout == .watch", "sharesPulseShading: resourcePolicy")
+connectome = Path("WidgetShared/NeuralCoreConnectome.swift").read_text()
+geometry = Path("WidgetShared/NeuralCoreConnectomeGeometry.swift").read_text()
+static_layers = connectome[connectome.index("// MARK: Static layers"):connectome.index("// MARK: Scene layer")]
+scene_layer = connectome[connectome.index("// MARK: Scene layer"):]
+# Hoisted layers cannot move: they never see a phase.
+assert "phase" not in static_layers
+assert static_layers.count("static func drawBackground(") == 1 and static_layers.count("static func drawForeground(") == 1
+# The per-scene layer is drawn for every selected scene on a memory-limited
+# Watch extension: no blur pass and no gradient built per mark. Glows and
+# trails place the palette's shared unit ramps by transform instead.
+for forbidden in ["addFilter", ".blur(", "Gradient("]:
+    assert forbidden not in scene_layer, forbidden
+assert scene_layer.count("palette.haloShading") == 1
+assert scene_layer.count("palette.tailShading") == 1
+assert scene_layer.count("Geometry.Bands(") >= 6
+# Bounded, deterministic work: fixed loop counts, no clocks or process state.
+for bounded in ["for step in 0..<4", "for segment in 1...6", "for index in 0..<2"]:
+    assert bounded in scene_layer, bounded
+assert "for index in 0..<16" in static_layers
+for forbidden in ["Date(", "ProcessInfo", "random", "layout"]:
+    assert forbidden not in connectome and forbidden not in geometry, forbidden
 wordmark_start = source.index("struct JARVISNeuralCoreWordmark")
 wordmark_end = source.index("enum JARVISNeuralCoreAccessibility", wordmark_start)
 wordmark = source[wordmark_start:wordmark_end]
@@ -1527,7 +1510,7 @@ else
 fi
 
 if [[ "${JARVIS_SKIP_NATIVE_BUILDS:-0}" != "1" ]]; then
-printf '%s\n' '== Neural Core C2 artwork render contracts =='
+printf '%s\n' '== Neural Core artwork render contracts =='
 bash scripts/verify-neural-core-artwork.sh
 
 printf '%s\n' '== iOS simulator build =='

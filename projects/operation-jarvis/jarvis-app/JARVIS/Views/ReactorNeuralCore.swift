@@ -15,7 +15,7 @@ struct ReactorHeaderCore: View {
     }
 }
 
-/// Reuse the widget's Cathedral renderer, not a second interpretation of it.
+/// Reuse the widget's Connectome renderer, not a second interpretation of it.
 /// ReactorHeaderCore owns visibility and reduced-motion policy.
 struct ReactorNeuralCore: View {
     let time: TimeInterval
@@ -24,7 +24,6 @@ struct ReactorNeuralCore: View {
     var body: some View {
         GeometryReader { geometry in
             JARVISNeuralCoreFrameArtwork(
-                telemetry: JARVISNeuralCoreTelemetry(cached: nil),
                 layout: .phone,
                 motionPhase: Self.phase(time: time),
                 layerSet: .complete
