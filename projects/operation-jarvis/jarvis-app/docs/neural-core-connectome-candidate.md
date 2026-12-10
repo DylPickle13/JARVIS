@@ -1,6 +1,6 @@
 # Neural Core Connectome candidate
 
-Status: **source candidate on `feat/neural-core-connectome`. Not built into a signed product and not installed on any device.** Verified locally on 2026-12-09 EDT against main `8b78696`.
+Status: **installed as build 272 on iPhone and Watch** (see [operations](operations.md#neural-core-connectome--build-272-installed-on-both-devices)); physical acceptance remains owner review. Source: `feat/neural-core-connectome`, verified against main `8b78696`.
 
 ## Owner decisions
 
@@ -64,4 +64,4 @@ The main-branch figure agrees with the 17,236,136 bytes (16.4 MiB) recorded for 
 - Any behaviour on a physical iPhone or Watch: appearance, visible animation, memory, energy, accented and vibrant rendering, Always-On, Reduce Motion and VoiceOver.
 - Whether the Watch's intermittent animation stalls are affected either way.
 
-**Implementation and deployment remain separate.** Installing this needs fresh preservation baselines and the owner's instruction.
+Build 272 was installed at the owner's instruction; exact signed 271 is the rollback.
