@@ -1009,7 +1009,7 @@ async function route(req, res) {
   try {
     const url = new URL(req.url || '/', `http://${host}:${port}`);
     if (extensionBackend) {
-      const allowed = ['/status','/connect','/open','/tabs','/extract','/screenshot','/click','/type','/upload','/key','/scroll','/wait','/close'];
+      const allowed = ['/status','/connect','/open','/tabs','/extract','/screenshot','/snapshot','/click','/type','/upload','/key','/scroll','/wait','/close'];
       if (!allowed.includes(url.pathname) || !['GET','POST'].includes(req.method) || (req.method === 'GET' && !['/status','/tabs'].includes(url.pathname))) return send(res, 404, {ok:false,error:'Not found'});
       const body = req.method === 'POST' ? await readJson(req) : (url.pathname === '/tabs' ? {action:'list'} : {});
       const sessionHeader = req.headers['x-jarvis-browser-session'];

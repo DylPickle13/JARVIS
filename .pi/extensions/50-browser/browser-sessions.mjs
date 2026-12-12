@@ -96,7 +96,9 @@ export class BrowserSessions {
       const tabId = session.tabId;
       if (tabId === null) throw new Error('No tab selected for this Pi session. Open a URL or explicitly switch to a listed tab.');
       if (!exists(tabId)) throw new Error(`Selected tab ${tabId} was closed or moved out of the automation window. No action performed; explicitly select another tab.`);
-      if (session.uncertain && !(allowInspection && ['/screenshot','/extract'].includes(path))) throw new Error('Previous browser action had an uncertain outcome. Inspect/list tabs and explicitly switch before continuing; do not replay a mutation blindly.');
+      // Read-only inspection stays available so the caller can check the page;
+      // further mutations still need an explicit reselection.
+      if (session.uncertain && !(allowInspection && ['/screenshot','/extract','/snapshot','/wait'].includes(path))) throw new Error(`Previous browser action had an uncertain outcome. Inspect the page (browser_screenshot/browser_snapshot/browser_extract), then browser_tabs({action:"switch", tabId:${tabId}}) to continue; do not replay a mutation blindly.`);
       if (this.lease(tabId)?.owner !== id) throw new Error(`Control of tab ${tabId} was released or expired. Explicitly switch to reacquire it before continuing.`);
       this.claim(id, tabId);
       return tabId;

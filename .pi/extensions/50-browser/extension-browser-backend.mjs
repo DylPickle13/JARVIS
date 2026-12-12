@@ -13,7 +13,11 @@ import { BrowserSessions, validateTabInventory } from './browser-sessions.mjs';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { verifiedType } from './verified-input.mjs';
 import { backgroundScroll, backgroundClick } from './background-input.mjs';
-import { actionDeadlineMs, isLocalActionFailure, failureKind } from './action-policy.mjs';
+import { actionDeadlineMs, isLocalActionFailure, failureKind, normalizeKey } from './action-policy.mjs';
+
+// Advertised to clients so new target/snapshot parameters are never sent to an
+// older bridge that would silently ignore them (e.g. type into the wrong field).
+export const BRIDGE_FEATURES = ['targets-v1', 'snapshot-v1'];
 
 // Fixed implementation only: callers cannot submit code to the MCP server.
 // Never adopt the seed page (which may be the extension's connection tab).
@@ -95,7 +99,47 @@ export async function extensionAction(seed, action, b, typeAction = verifiedType
     activeIndex:state.pages.indexOf(state.active),
     pages:await Promise.all(state.pages.map(async (p,index) => ({index,...await info(p)}))),
   });
-  const locator = (p, fallback) => b.selector ? p.locator(b.selector) : b.text !== undefined ? p.getByText(b.text, {exact:!!b.exact}) : p.locator(fallback);
+  // Target precedence: snapshot ref, CSS selector, label, role(+name), visible text.
+  // /type passes useText:false because its `text` is the text to type, not a target.
+  const hasTarget = ({useText = true} = {}) => b.ref !== undefined || !!b.selector || b.label !== undefined || b.role !== undefined || (useText && b.text !== undefined);
+  const locator = (p, fallback, {useText = true} = {}) => {
+    let l;
+    if (b.ref !== undefined) {
+      if (!/^(f\d+)?e\d+$/.test(String(b.ref))) throw new Error('Invalid ref; use a [ref=...] value from the latest browser_snapshot. No action performed.');
+      l = p.locator('aria-ref=' + b.ref);
+    } else if (b.selector) l = p.locator(b.selector);
+    else if (b.label !== undefined) l = p.getByLabel(String(b.label), {exact:!!b.exact});
+    else if (b.role !== undefined) l = p.getByRole(String(b.role), b.name !== undefined ? {name:String(b.name), exact:!!b.exact} : {});
+    else if (useText && b.text !== undefined) l = p.getByText(b.text, {exact:!!b.exact});
+    else l = p.locator(fallback);
+    return Number.isSafeInteger(b.nth) && b.nth >= 0 ? l.nth(b.nth) : l;
+  };
+  // Strict-mode failures happen before any input; keep Playwright's element list
+  // (it helps choose nth) and say plainly that nothing happened.
+  const strictHint = (error, outcome) => /strict mode violation/.test(String(error?.message))
+    ? new Error(`${error.message}\nSeveral elements matched; ${outcome}. Pass nth (0-based), a browser_snapshot ref, or a more specific target.`)
+    : error;
+  // Bounded post-input settle on Node-side timers (frame-free): give the page a
+  // moment to react, and if the input started a main-frame navigation, wait for
+  // the new document's DOMContentLoaded. Never fails the completed action.
+  const settleAfter = async (p, run) => {
+    if (typeof p.on !== 'function' || typeof p.mainFrame !== 'function') return run();
+    const main = p.mainFrame();
+    let requested = false, committed = false;
+    const onRequest = r => { try { if (r.isNavigationRequest() && r.frame() === main) requested = true; } catch {} };
+    const onNavigated = f => { if (f === main) committed = true; };
+    p.on('request', onRequest); p.on('framenavigated', onNavigated);
+    try {
+      const result = await run();
+      await p.waitForTimeout(250).catch(() => {});
+      if (requested || committed) {
+        const deadline = Date.now() + 5000;
+        while (!committed && Date.now() < deadline && !p.isClosed()) await p.waitForTimeout(100).catch(() => {});
+        if (committed && !p.isClosed()) await p.waitForLoadState('domcontentloaded', {timeout:Math.max(1, deadline - Date.now())}).catch(() => {});
+      }
+      return result;
+    } finally { p.off('request', onRequest); p.off('framenavigated', onNavigated); }
+  };
   const timeout = Math.max(250, Math.min(Number(b.timeoutMs ?? 10000), 60000));
   if (action === '/prepare-anchor') {
     const anchor=context.pages().find(p=>!p.isClosed() && p.url().startsWith('chrome-extension://mmlmfjhmonkocbjadbfplnigmagldckm/connect.html') && p.url().endsWith('#jarvis-automation-anchor-v2'));
@@ -190,28 +234,65 @@ export async function extensionAction(seed, action, b, typeAction = verifiedType
   await p.bringToFront();
   if (action === '/extract') {
     const max = Math.max(500,Math.min(Number(b.maxText ?? 12000),50000));
-    const text = await (b.selector ? p.locator(b.selector) : p.locator('body')).innerText({timeout});
+    let text, matches;
+    if (b.selector) {
+      // Read-only: join every match rather than failing strict mode.
+      const all = p.locator(b.selector);
+      matches = await all.count();
+      text = matches > 1 ? (await all.allInnerTexts()).join('\n\n') : await all.innerText({timeout});
+    } else text = await p.locator('body').innerText({timeout});
     const links = b.includeLinks ? await p.locator(b.selector || 'body').locator('a[href]').evaluateAll(as => as.slice(0,120).map(a => ({text:a.innerText,href:a.href}))) : undefined;
-    return {...await info(p), text:text.slice(0,max), ...(links ? {links} : {})};
+    return {...await info(p), text:text.slice(0,max), ...(matches > 1 ? {matches} : {}), ...(links ? {links} : {})};
   }
   if (action === '/screenshot') {
-    const buffer = b.selector ? await p.locator(b.selector).screenshot({type:'png',timeout}) : await p.screenshot({type:'png',fullPage:!!b.fullPage,timeout});
+    let buffer;
+    if (b.selector || b.ref !== undefined) {
+      // Element capture without Playwright's animation-frame stability wait:
+      // script scroll + geometry, then a viewport clip (frame-free on hidden Spaces).
+      const el = Number.isSafeInteger(b.nth) ? locator(p, undefined, {useText:false}) : locator(p, undefined, {useText:false}).first();
+      await el.evaluate(e => e.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'}), undefined, {timeout});
+      const box = await el.boundingBox({timeout});
+      if (!box) throw new Error('Element is not visible; nothing to capture');
+      const [vw, vh] = await p.evaluate(() => [innerWidth, innerHeight]);
+      const x0 = Math.max(0, box.x), y0 = Math.max(0, box.y), x1 = Math.min(vw, box.x + box.width), y1 = Math.min(vh, box.y + box.height);
+      if (x1 - x0 < 1 || y1 - y0 < 1) throw new Error('Element is outside the viewport; nothing to capture');
+      buffer = await p.screenshot({type:'png', clip:{x:x0, y:y0, width:x1 - x0, height:y1 - y0}, timeout});
+    } else buffer = await p.screenshot({type:'png',fullPage:!!b.fullPage,timeout});
     return {...await info(p), data:buffer.toString('base64'), mimeType:'image/png', width:buffer.readUInt32BE(16),height:buffer.readUInt32BE(20)};
+  }
+  if (action === '/snapshot') {
+    // Accessibility snapshot with [ref=eN] handles; refs resolve against the
+    // latest snapshot of this page only. Read-only DOM evaluation (frame-free).
+    const max = Math.max(1000, Math.min(Number(b.maxChars ?? 20000), 80000));
+    const options = {mode:'ai', timeout, ...(Number.isSafeInteger(b.depth) && b.depth > 0 ? {depth:b.depth} : {})};
+    const scoped = b.selector || b.ref !== undefined;
+    let snapshot = String(scoped ? await locator(p, undefined, {useText:false}).ariaSnapshot(options) : await p.ariaSnapshot(options));
+    // Unnamed generic wrappers are layout noise; drop them unless asked not to.
+    if (b.compact !== false) snapshot = snapshot.split('\n').filter(line => !/^\s*- generic \[ref=[^\]]+\]:?\s*$/.test(line)).join('\n');
+    return {...await info(p), snapshot:snapshot.slice(0, max), chars:snapshot.length, truncated:snapshot.length > max};
   }
   if (action === '/click') {
     const options = {button:b.button || 'left',clickCount:Math.max(1,Math.min(Number(b.clicks || 1),3)),timeout};
     let x=b.x,y=b.y;
-    if (b.selector || b.text !== undefined) {
+    if (hasTarget()) {
       // Frame-free actionability: works while the automation window is on a hidden Space.
-      ({x,y}=await input.click(p, locator(p), options, timeout));
+      const target = locator(p);
+      ({x,y}=await settleAfter(p, () => input.click(p, target, options, timeout)).catch(error => { throw strictHint(error, 'nothing was clicked'); }));
     } else {
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Click target required');
-      await p.mouse.click(x,y,options);
+      await settleAfter(p, () => p.mouse.click(x,y,options));
     }
     return {...await info(p),x:x ?? 0,y:y ?? 0};
   }
   if (action === '/type') {
-    const result = await typeAction(p, b, timeout);
+    let focusTarget;
+    if (hasTarget({useText:false})) focusTarget = locator(p, undefined, {useText:false});
+    else if (b.x !== undefined || b.y !== undefined) {
+      if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) throw new Error('Both x and y are required to focus a field; nothing was typed.');
+      // Click-to-focus from the latest screenshot, then the verified typing below.
+      await p.mouse.click(b.x, b.y);
+    }
+    const result = await typeAction(p, b, timeout, focusTarget);
     return {...await info(p), ...result};
   }
   if (action === '/upload') {
@@ -222,26 +303,28 @@ export async function extensionAction(seed, action, b, typeAction = verifiedType
     // many ATSs (e.g. SuccessFactors) create the file input only after a click.
     await l.first().waitFor({state:'attached',timeout:Math.min(timeout,2000)}).catch(() => {});
     const n=await l.count();
-    if (!n) throw new Error(b.selector || b.text !== undefined ? 'Upload target not found on page' : 'No input[type=file] on page; click the visible upload control (it may open an in-page dialog), then retry with its selector/text');
+    if (!n) throw new Error(hasTarget() ? 'Upload target not found on page' : 'No input[type=file] on page; click the visible upload control (it may open an in-page dialog), then retry with its selector/text');
+    if (n>1 && b.selector && !Number.isSafeInteger(b.nth)) throw new Error(`Upload selector matched ${n} elements; no file was uploaded. Pass nth (0-based) or a more specific selector.`);
     // Text/default targets are often ambiguous (aria tooltips, hidden inputs): prefer the first visible match.
-    if (n>1 && !b.selector) {
+    if (n>1) {
       let pick=0;
       for (let i=0;i<n;i++) if (await l.nth(i).isVisible()) { pick=i; break; }
       l=l.nth(pick);
     }
     let method='input';
-    let input=l;
+    let fileInput=l;
     if (!await l.evaluate(e => e.tagName === 'INPUT' && e.type === 'file')) {
       const chooserWait=p.waitForEvent('filechooser',{timeout:Math.min(timeout,5000)});
       chooserWait.catch(() => {});
-      await l.click({timeout});
+      // Frame-free click (Locator.click waits for animation frames on a hidden Space).
+      await input.click(p, l, {button:'left', clickCount:1}, timeout);
       // The click completed, so a missing chooser is a known outcome, not an uncertain one.
       const chooser=await chooserWait.catch(() => { throw new Error('Clicked the upload target but no file chooser opened (likely a label, or the control opens an in-page dialog); screenshot and target the actual upload button/input'); });
-      input=chooser.element(); method='filechooser';
+      fileInput=chooser.element(); method='filechooser';
     }
     // Chrome's extension debugger transport cannot reliably set local file paths.
     // Transfer only the caller-approved file bytes to the selected upload input.
-    await input.evaluate((element, entries) => {
+    await fileInput.evaluate((element, entries) => {
       if (element.tagName !== 'INPUT' || element.type !== 'file') throw new Error('Not a file input');
       if (!element.multiple && entries.length > 1) throw new Error('Input does not support multiple files');
       const transfer=new DataTransfer();
@@ -262,7 +345,9 @@ export async function extensionAction(seed, action, b, typeAction = verifiedType
       await p.close(); state.pages=state.pages.filter(q => q!==p); state.active=state.pages[0] || null;
       return state.active ? info(state.active) : {url:'',title:''};
     }
-    await p.keyboard.press(k); return info(p);
+    const times=Math.max(1,Math.min(Number.isSafeInteger(b.times) ? b.times : 1,50));
+    await settleAfter(p, async () => { for (let i=0;i<times;i++) await p.keyboard.press(k); });
+    return {...await info(p), ...(times>1 ? {times} : {})};
   }
   if (action === '/scroll') {
     // Script scroll, not a wheel event: Chrome holds wheel input for a drawn frame.
@@ -317,7 +402,14 @@ export class ExtensionBrowserBackend {
     process.env.PLAYWRIGHT_MCP_EXECUTABLE_PATH=this.chromePath;
     if (this.profileDirectory) process.env.PLAYWRIGHT_MCP_PROFILE_DIR_NAME=this.profileDirectory;
     else delete process.env.PLAYWRIGHT_MCP_PROFILE_DIR_NAME;
-    this.server=await createConnection({extension:true,snapshot:{mode:'none'},timeouts:{action:10000,navigation:60000},outputDir:join(homedir(),'.jarvis','browser-output')});
+    // document.fonts.ready can stall while the automation window is not drawn,
+    // timing out screenshots; fonts are cosmetic for model screenshots.
+    process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY ||= '1';
+    // settle:0 removes MCP's post-snippet idle wait. It ran as an in-page timer in
+    // the background anchor tab, which Chrome aligns to 1 s ticks: ~1 s per
+    // snippet, ~3 s per browser call, while watching no work-tab traffic.
+    // Requires the JARVIS_NO_IDLE_SETTLE_V1 bundle patch to skip the zero wait.
+    this.server=await createConnection({extension:true,snapshot:{mode:'none'},timeouts:{action:10000,navigation:60000,settle:0},outputDir:join(homedir(),'.jarvis','browser-output')});
     this.client=new Client({name:'JARVIS Browser',version:'1.0.0'});
     const [ct,st]=InMemoryTransport.createLinkedPair();
     await this.server.connect(st); await this.client.connect(ct);
@@ -326,7 +418,7 @@ export class ExtensionBrowserBackend {
     if (!this.runTool) throw new Error('Pinned Playwright version lacks code tool');
   }
   status(inventory = {activeIndex:-1,pages:[]}) {
-    return {protocolVersion:2,launchMode:'extension',running:this.connected,connected:this.connected,profileDir:this.profileDir,profileDirectory:this.profileDirectory || '(automation-window profile; token authenticated)',automationWindow:{dedicated:true,windowId:this.window?.windowId,title:'JARVIS Browser — Automation Only',anchorOpen:!!this.window,avoidsForegroundActivation:true,sessionOwnedTabsOnly:false,automationWindowTabsOnly:true},daemon:{connectedAt:this.connectedAt || null,lastError:this.lastError,connecting:!!this.connecting,recoveryCount:this.recoveryCount || 0,resetCount:this.resetCount,connectionGeneration:this.connectionGeneration,lastFailure:this.lastFailure,lastReset:this.lastReset,quarantined:!!this.quarantine,quarantine:this.quarantine,inventoryStale:!!this.quarantine,recovery:this.recoveryInfo(inventory.sessionId)},...inventory};
+    return {protocolVersion:2,features:BRIDGE_FEATURES,launchMode:'extension',running:this.connected,connected:this.connected,profileDir:this.profileDir,profileDirectory:this.profileDirectory || '(automation-window profile; token authenticated)',automationWindow:{dedicated:true,windowId:this.window?.windowId,title:'JARVIS Browser — Automation Only',anchorOpen:!!this.window,avoidsForegroundActivation:true,sessionOwnedTabsOnly:false,automationWindowTabsOnly:true},daemon:{connectedAt:this.connectedAt || null,lastError:this.lastError,connecting:!!this.connecting,recoveryCount:this.recoveryCount || 0,resetCount:this.resetCount,connectionGeneration:this.connectionGeneration,lastFailure:this.lastFailure,lastReset:this.lastReset,quarantined:!!this.quarantine,quarantine:this.quarantine,inventoryStale:!!this.quarantine,recovery:this.recoveryInfo(inventory.sessionId)},...inventory};
   }
   diagnostic(event, fields = {}) {
     // Call sites pass fixed event/reason names and numeric IDs/timings only.
@@ -481,13 +573,14 @@ export class ExtensionBrowserBackend {
           }
           body={...body,uploadFiles};
         }
+        if (path==='/key') body={...body,key:normalizeKey(body.key)};
         // Session routing, lease validation, activation and action all share the
         // same queue. Never expose internal targetTabId or /new-tab to callers.
         this.lastInventory=inventory;
         const result = await this.sessions.handle(path === '/connect' ? '/status' : path, body, sessionId, (action, args) => {
           dispatched=true;
           return this.callAction(action, args);
-        }, inventory, {allowInspection:!!this.ledger});
+        }, inventory, {allowInspection:true});
         this.connected=true;this.connectedAt ||= new Date().toISOString();this.lastError='';
         if (['/status','/tabs','/connect'].includes(path)) return this.status(result);
         return result;

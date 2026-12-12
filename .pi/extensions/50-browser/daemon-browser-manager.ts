@@ -20,6 +20,7 @@ export class BrowserRecoveryError extends Error {
 
 export type BrowserStatus = {
   protocolVersion: number;
+  features?: string[];
   launchMode: BrowserLaunchMode;
   running: boolean;
   connected: boolean;
@@ -59,6 +60,19 @@ export type BrowserStatus = {
   sessionId?: string;
   pages: Array<{ index: number; tabId: number; url: string; title: string; controlledBy?: string | null; controlledByThisSession?: boolean; leaseExpiresAt?: number | null }>;
 };
+
+export type TargetParams = {
+  selector?: string;
+  text?: string;
+  exact?: boolean;
+  ref?: string;
+  label?: string;
+  role?: string;
+  name?: string;
+  nth?: number;
+};
+
+export type SnapshotResult = { url: string; title: string; tabId?: number; snapshot: string; chars: number; truncated: boolean };
 
 export type ScreenshotResult = {
   data: string;
@@ -115,6 +129,7 @@ export class DaemonBrowserManager {
   // Unique per live Pi client, even if two processes resume the same session file.
   readonly sessionId = randomUUID();
   private ready = false;
+  private features: string[] = [];
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(daemonUrl = defaultDaemonUrl(), tokenFile = defaultTokenFile(), profileDir = defaultProfileDir(), profileDirectory = defaultProfileDirectory()) {
@@ -150,9 +165,15 @@ export class DaemonBrowserManager {
         const status = await this.requestRaw<BrowserStatus>("/status");
         if (status.protocolVersion !== 2) throw new Error("Browser bridge needs the session-aware update/restart before controlling tabs.");
         this.ready = true;
+        this.features = Array.isArray(status.features) ? status.features : [];
         if (path === "/status") return status as T;
       }
-      return this.requestRaw<T>(path, options);
+      const result = await this.requestRaw<T>(path, options);
+      if (path === "/status") {
+        const features = (result as BrowserStatus | undefined)?.features;
+        this.features = Array.isArray(features) ? features : [];
+      }
+      return result;
     };
     const result = this.queue.then(run, run);
     this.queue = result.catch(() => undefined);
@@ -177,11 +198,26 @@ export class DaemonBrowserManager {
     return payload.result as T;
   }
 
+  // New parameters must never reach an older bridge that would silently ignore
+  // them (e.g. a ref-targeted type landing in whichever field has focus).
+  async requireFeature(feature: string): Promise<void> {
+    if (this.features.includes(feature)) return;
+    await this.status();
+    if (!this.features.includes(feature)) {
+      throw new Error(`The running browser bridge does not support ${feature} yet (restart com.jarvis.browser-bridge). No action performed.`);
+    }
+  }
+
+  async snapshot(params: { selector?: string; ref?: string; depth?: number; maxChars?: number; compact?: boolean; timeoutMs?: number }): Promise<SnapshotResult> {
+    await this.requireFeature("snapshot-v1");
+    return this.request("/snapshot", { method: "POST", body: params });
+  }
+
   async open(url: string, newTab = false): Promise<{ url: string; title: string; index: number; tabId: number }> {
     return this.request("/open", { method: "POST", body: { url, newTab } });
   }
 
-  async screenshot(options: { fullPage?: boolean; selector?: string; attachImage?: boolean }): Promise<ScreenshotResult> {
+  async screenshot(options: { fullPage?: boolean; selector?: string; ref?: string; nth?: number; attachImage?: boolean }): Promise<ScreenshotResult> {
     return this.request("/screenshot", { method: "POST", body: options });
   }
 
@@ -201,20 +237,20 @@ export class DaemonBrowserManager {
     await this.request("/close", { method: "POST", body: { all } });
   }
 
-  async click(params: { x?: number; y?: number; selector?: string; text?: string; exact?: boolean; button?: "left" | "right" | "middle"; clicks?: number }): Promise<{ x: number; y: number; url: string; title: string }> {
+  async click(params: TargetParams & { x?: number; y?: number; button?: "left" | "right" | "middle"; clicks?: number }): Promise<{ x: number; y: number; url: string; title: string }> {
     return this.request("/click", { method: "POST", body: params });
   }
 
-  async type(params: { selector?: string; text: string; clear?: boolean; delayMs?: number }): Promise<{ url: string; title: string; typedCharacters: number }> {
+  async type(params: Omit<TargetParams, "text"> & { text: string; x?: number; y?: number; clear?: boolean; delayMs?: number }): Promise<{ url: string; title: string; typedCharacters: number; valueFormatted?: boolean; focusMoved?: boolean }> {
     return this.request("/type", { method: "POST", body: params });
   }
 
-  async upload(params: { selector?: string; text?: string; exact?: boolean; path?: string; paths?: string[]; timeoutMs?: number }): Promise<{ url: string; title: string; files: string[]; method: "input" | "filechooser" }> {
+  async upload(params: TargetParams & { path?: string; paths?: string[]; timeoutMs?: number }): Promise<{ url: string; title: string; files: string[]; method: "input" | "filechooser" }> {
     return this.request("/upload", { method: "POST", body: params });
   }
 
-  async key(key: string): Promise<{ url: string; title: string }> {
-    return this.request("/key", { method: "POST", body: { key } });
+  async key(key: string, times?: number): Promise<{ url: string; title: string; times?: number }> {
+    return this.request("/key", { method: "POST", body: times === undefined ? { key } : { key, times } });
   }
 
   async scroll(params: { direction?: "up" | "down" | "left" | "right"; amount?: number; x?: number; y?: number }): Promise<{ url: string; title: string; amount: number; direction: string; movedX?: number; movedY?: number; container?: "page" | "element" }> {

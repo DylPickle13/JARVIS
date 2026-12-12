@@ -1,5 +1,66 @@
 # JARVIS browser bridge
 
+## Speed and targeting update — 2026-12-12
+
+A review of ~25k browser calls in a long job-application session found every
+call took ~3 s regardless of action (bridge log: 15.5k of 16.3k actions took
+900–1099 ms per MCP snippet). Cause: Playwright MCP's `waitForCompletion` idles
+`timeouts.settle` (500 ms) after every code snippet using an **in-page timer in
+the MCP's current tab — our background anchor**. Chrome aligns background-tab
+timers to 1 s, and each browser call runs three snippets (`/connect`, `/status`,
+action). The wait watched only the anchor's own requests, not work tabs.
+
+- `createConnection` now sets `settle:0`, and `patch-playwright-background.mjs`
+  (`JARVIS_NO_IDLE_SETTLE_V1`) skips the zero wait entirely (an in-page
+  `setTimeout(0)` would still wait for the aligned tick). The patch is a
+  performance fix, not a startup requirement.
+- Clicks/keys instead get a deliberate **frame-free post-input settle**: 250 ms on
+  Node-side timers, and if the input started a main-frame navigation, up to 5 s
+  for the new document's DOMContentLoaded. It never fails a completed action.
+- `PW_TEST_SCREENSHOT_NO_FONTS_READY=1` in the daemon: `document.fonts.ready`
+  could stall screenshots while the window is not drawn.
+- Element screenshots (`selector`/`ref`) scroll by script and clip a viewport
+  screenshot, replacing Playwright's frame-bound stability wait.
+
+Targets and tools (gated by `features:["targets-v1","snapshot-v1"]` in
+`/status`; the client refuses new parameters if the running bridge lacks them,
+so nothing is silently ignored, e.g. a ref-targeted type into whatever has focus):
+- `browser_snapshot`: `page.ariaSnapshot({mode:'ai'})` text tree with roles,
+  names, field values, checked/selected state and `[ref=eN]` handles; unnamed
+  generic wrappers are dropped (`compact:false` keeps them). Refs resolve
+  against the latest snapshot of that page only.
+- `ref`, `label`, `role`+`name` and `nth` targets for click/type/upload (ref/nth
+  for element screenshots). `browser_type` accepts `x`/`y` (click-to-focus).
+  Strict-mode errors keep Playwright's element list and say nothing was clicked.
+- `screenshot:true` on open/click/type/key/scroll/wait returns the action and a
+  viewport screenshot in one tool call.
+- `browser_key` `times` (1–50) and case-normalized key names (`ENTER` → `Enter`).
+- `browser_wait` fixed `ms` sleeps in the Pi client: it no longer holds the
+  shared bridge queue for other sessions and can be cancelled.
+- `browser_tabs` `tabIds` closes/releases several tabs (one action each).
+- `browser_extract` with a selector joins all matches instead of failing.
+- Uploads click choosers with the frame-free click; an explicit selector that
+  matches several file inputs needs `nth`.
+
+Verification and fences:
+- `browser_type` accepts focus moving on after the value verifies (auto-advancing
+  date/code segments) and reports `focusMoved`; site-reformatted digits (phones,
+  salaries) verify as `valueFormatted`; an empty email/number field (no caret
+  API) accepts appended text. A value that is missing keystrokes or otherwise
+  differs is still `JARVIS_INPUT_UNCERTAIN`. Error text never includes values.
+- Failures that state nothing happened (`nothing was clicked`, `nothing was
+  typed`, `no text was changed`, `No action performed`) no longer fence the
+  session; Playwright timeouts and input-verification failures still do.
+- While fenced, screenshot/snapshot/extract/wait are allowed (this was
+  unintentionally disabled when the ledger was removed); mutations still need
+  `browser_tabs` switch, and the error names the tabId.
+
+Offline: `test-speed-and-targets.mjs`, plus `test-headless-integration.mjs`,
+which runs the serialized actions against a real isolated headless Chromium and a
+localhost fixture (skips unless `node node_modules/playwright-core/cli.js install
+--no-remove chromium-headless-shell` was run). Pi sessions pick up the new tools
+after `/reload`; the speed fix needs only a bridge restart.
+
 ## Frame-free scroll and selector clicks — 2026-11-23
 
 Chrome stops drawing the automation window while it sits on a macOS Space the

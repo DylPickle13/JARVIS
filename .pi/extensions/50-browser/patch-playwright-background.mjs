@@ -127,6 +127,23 @@ for (const [oldText,newText] of diagnosticPatches) {
   if (source.split(oldText).length !== 2) throw new Error('Relay diagnostic patch anchor changed');
   source=source.replace(oldText,newText);
 }
+// MCP's waitForCompletion idles `settle` ms after every code snippet with an
+// in-page setTimeout on the MCP's current tab (our background anchor). Chrome
+// aligns background-tab timers to 1 s, so each snippet cost ~1 s and every
+// browser call ~3 s. The backend sets settle:0; skip the zero wait entirely,
+// since even setTimeout(0) waits for the next aligned tick. It observes only
+// the anchor's own requests; post-input settling lives in extensionAction.
+const settlePatches = [
+  ['    result2 = await callback();\n    await tab2.waitForTimeout(settleMs);\n',
+   '    result2 = await callback();\n    // JARVIS_NO_IDLE_SETTLE_V1\n    if (settleMs > 0)\n      await tab2.waitForTimeout(settleMs);\n'],
+  ['  if (requests2.length)\n    await tab2.waitForTimeout(settleMs);\n  return result2;\n',
+   '  if (requests2.length && settleMs > 0)\n    await tab2.waitForTimeout(settleMs);\n  return result2;\n'],
+];
+for (const [oldText,newText] of settlePatches) {
+  if (source.includes(newText)) continue;
+  if (source.split(oldText).length !== 2) throw new Error('Settle patch anchor changed');
+  source=source.replace(oldText,newText);
+}
 // The execution-observer hooks of the removed recovery journal are no longer
 // applied. A bundle patched before 2026-12 still carries them; they are inert
 // (nothing installs the observer) and disappear on the next clean install.

@@ -172,7 +172,7 @@ Optional tool groups are loaded with `load_tools({ groups: [...] })` or `/load-t
 | `google` | `google_workspace` |
 | `cron` | `jarvis_cron` |
 | `reaper` | `reaper_ping`, `reaper_lua` |
-| `browser` | `browser_status`, `browser_open`, `browser_screenshot`, `browser_click`, `browser_type`, `browser_upload`, `browser_key`, `browser_scroll`, `browser_wait`, `browser_extract`, `browser_tabs`, `browser_close` |
+| `browser` | `browser_status`, `browser_open`, `browser_screenshot`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_upload`, `browser_key`, `browser_scroll`, `browser_wait`, `browser_extract`, `browser_tabs`, `browser_close` |
 
 Any other registered tool is switched off at session start. pi-web-access's
 `source_check` is currently in that position; add it to `ALWAYS_ON_TOOLS` or a

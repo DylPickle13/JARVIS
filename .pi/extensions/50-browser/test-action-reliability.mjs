@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { verifiedType } from './verified-input.mjs';
-import { actionDeadlineMs } from './action-policy.mjs';
+import { actionDeadlineMs, isLocalActionFailure } from './action-policy.mjs';
 import { ExtensionBrowserBackend } from './extension-browser-backend.mjs';
 
 function inputFixture({value='old',tag='TEXTAREA',type='text',start=0,end=0,transform=x=>x,shadow=false}={}) {
@@ -54,10 +54,41 @@ test('site truncation/rewriting fails verification without retry or value leakag
   await assert.rejects(verifiedType(f.page,{text:'private-text',clear:true,delayMs:0},10000),e=>/JARVIS_INPUT_UNCERTAIN/.test(e.message)&&!e.message.includes('private-text'));
   assert.equal(f.events.filter(e=>e[0]==='fill').length,1);
 });
-test('focus loss after input is uncertain, never retried',async()=>{
+test('focus moving on after a verified value (auto-advancing segment) is accepted and reported',async()=>{
   const f=inputFixture({transform:x=>{f.document.activeElement={};return x;}});
-  await assert.rejects(verifiedType(f.page,{text:'new',clear:true,delayMs:0},10000),/target focus changed/);
+  const result=await verifiedType(f.page,{text:'new',clear:true,delayMs:0},10000);
+  assert.equal(result.valueVerified,true);assert.equal(result.focusMoved,true);
   assert.equal(f.events.filter(e=>e[0]==='fill').length,1);
+});
+test('focus leaving mid-typing (value missing keystrokes) stays uncertain, never retried',async()=>{
+  const f=inputFixture({value:'',transform:x=>{f.document.activeElement={};return x.slice(0,-1);}});
+  await assert.rejects(verifiedType(f.page,{text:'2021'},10000),e=>/JARVIS_INPUT_UNCERTAIN/.test(e.message)&&isLocalActionFailure('/type',e.message));
+  assert.equal(f.events.filter(e=>e[0]==='keyboard').length,1);
+});
+test('site-reformatted digits (masked phone/salary) verify; changed digits do not',async()=>{
+  const phone=inputFixture({tag:'INPUT',type:'tel',value:'',transform:x=>x.replace(/^(\d{3})(\d{3})(\d{4})$/,'($1) $2-$3')});
+  const result=await verifiedType(phone.page,{text:'2898923769',clear:true,delayMs:0},10000);
+  assert.equal(phone.e.value,'(289) 892-3769');assert.equal(result.valueFormatted,true);assert.equal(result.valueVerified,true);
+  const salary=inputFixture({tag:'INPUT',value:'',transform:x=>x.replace(/^(\d+)(\d{3})$/,'$1,$2')});
+  assert.equal((await verifiedType(salary.page,{text:'90000',clear:true,delayMs:0},10000)).valueFormatted,true);
+  const dropped=inputFixture({tag:'INPUT',type:'tel',value:'',transform:x=>x.slice(0,-1)});
+  await assert.rejects(verifiedType(dropped.page,{text:'2898923769',clear:true,delayMs:0},10000),/JARVIS_INPUT_UNCERTAIN/);
+  const words=inputFixture({value:'',transform:x=>x.toUpperCase()});
+  await assert.rejects(verifiedType(words.page,{text:'abc',clear:true,delayMs:0},10000),/JARVIS_INPUT_UNCERTAIN/);
+});
+test('an empty email field (no caret API) accepts appended text and verifies it',async()=>{
+  const f=inputFixture({tag:'INPUT',type:'email',value:'',start:null,end:null});
+  const result=await verifiedType(f.page,{text:'a@b.test'},10000);
+  assert.equal(f.e.value,'a@b.test');assert.equal(result.valueVerified,true);
+});
+test('a target that cannot be focused is a known no-op: nothing typed, session not fenced',async()=>{
+  for (const [error,pattern] of [[new Error('TimeoutError: locator.focus: Timeout 10000ms exceeded.'),/not found\/focusable.*nothing was typed/],
+    [new Error('locator.focus: Error: strict mode violation: locator resolved to 2 elements'),/strict mode violation[\s\S]*Pass nth/]]) {
+    const f=inputFixture();
+    const target={focus:async()=>{throw error;}};
+    await assert.rejects(verifiedType(f.page,{text:'x'},10000,target),e=>pattern.test(e.message)&&/nothing was typed/.test(e.message)&&!isLocalActionFailure('/type',e.message));
+    assert.equal(f.e.value,'old');assert.deepEqual(f.events,[]);
+  }
 });
 test('disabled input and unknowable append range fail without writing',async()=>{
   const f=inputFixture();f.e.disabled=true;

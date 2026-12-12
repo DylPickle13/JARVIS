@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { backgroundScroll, backgroundClick } from './background-input.mjs';
 import { ExtensionBrowserBackend } from './extension-browser-backend.mjs';
-import { isLocalActionFailure } from './action-policy.mjs';
+import { isLocalActionFailure, isNoOpFailure } from './action-policy.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -117,10 +117,10 @@ test('selector click scrolls into view, checks stability by timer, then clicks o
   assert.deepEqual(f.events, [['scrollIntoView', 'instant'], ['wait', 100]]);
 });
 
-test('a covered target is never clicked and fails as a local TimeoutError naming the cover', async () => {
+test('a covered target is never clicked; the known no-op does not fence the session', async () => {
   const f = clickFixture({hitSelf: false});
   await assert.rejects(backgroundClick(f.page, f.target, {}, 250),
-    e => /^TimeoutError: .*covered by div#overlay.*nothing was clicked/.test(e.message) && isLocalActionFailure('/click', e.message));
+    e => /^TimeoutError: .*covered by div#overlay.*nothing was clicked/.test(e.message) && isNoOpFailure(e.message) && !isLocalActionFailure('/click', e.message));
   assert.deepEqual(f.clicks, []);
 });
 
