@@ -1,4 +1,12 @@
-> **Active release (2026-12-06 EST):** `20261206T144012Z-security-read-confirm`, copied
+> **Active release (2026-12-12 EST):** `20261212T171344Z-pi-update-indicator`, copied
+> from `20261206T144012Z-security-read-confirm` with only the Pi release check: a
+> noncritical `piUpdate` subsystem (installed `~/.pi/agent/install/current-version` vs
+> `https://pi.dev/api/latest-version`, checked hourly, failures retried after 10 min,
+> stale after 3 h, check only) and an additive `piVersion` per `pi.mobileSessions` row.
+> Consumed by Pi Desk ([indicator](../pi-desk/README.md#pi-update-indicator--2026-12-12)).
+> Prior release paths below remain as before.
+>
+> **Previous release (2026-12-06 EST):** `20261206T144012Z-security-read-confirm`, copied
 > from `20261025T210452Z-presence-pause-marker` with only the security poller change
 > ([reconnect-gap confirmation](docs/shared-security-reader.md#reconnect-gap-confirmation--deployed-2026-12-06-est)).
 > `JARVISD_SECURITY_CLI` and `JARVISD_DEVICE_REGISTRY` still reference the 2026-10-25

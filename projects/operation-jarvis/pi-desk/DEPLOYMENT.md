@@ -1,3 +1,28 @@
+# Pi update indicator + F10 update-then-restart — 2026-12-12, installed
+
+Owner approved ("pi only, `u` only when an update exists, yes go ahead"). Source
+`692df90`. **241 pi-desk tests, 1068 jarvisd tests, 921 release tests and 178 smoke
+checks passed**, including a real PTY/tmux check of the one-key prompt and F10 switch.
+
+- **jarvisd** release `20261212T171344Z-pi-update-indicator` (copied from
+  `20261206T144012Z-security-read-confirm` plus only `jarvisd.py`, `state.py`,
+  `tests/test_pi_update.py`); guarded `deploy.py` verified at 12:14 EST, 0.59 s
+  readable gap, protected state unchanged, readiness 200. Rollback: prior plists saved
+  in that release.
+- **mac-mini-64** Pi Desk: installed only `backend.py`, `cli.py`, `core.py`,
+  `desktop.py`, `status_stream.py`, `restart_status.py`, `install.py`, new
+  `pi_update.py` and `config/tmux.conf` plus manifest entries; 20 unrelated entries
+  unchanged. Backup: `~/.local/state/pi-desk/backups/pi-update-indicator-20261212T171533Z/`.
+- **mac-mini-16** has no Pi Desk installation (no app, launcher, state or config);
+  nothing was installed there.
+- **First real use** (owner-approved), dispatched exactly as `u`: `pi update` 1.9.1 →
+  1.10.0 verified (1.9.1 retained, 1.9.0 pruned); sessions #2, #3, #5–#10 restarted and
+  report `piVersion` 1.10.0. #1 (busy) and #4 (the session running the rollout) were
+  waiting for idle at the time of writing.
+
+The open viewer still runs the old in-memory monitor: **Ctrl+A then d, then reopen
+`pi-desk`** to load the indicator and the new F10 prompt. Agents keep running.
+
 # Raspberry Pi client retired — 2026-10-20
 
 The Raspberry Pi viewer was removed: `pi-desk.service`, the labwc/Foot fullscreen
