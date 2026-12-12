@@ -1,12 +1,15 @@
-import { readFileSync } from 'node:fs';
+// Identity-gated ingress for the protected mobile tmux panes: Room Audio
+// (Session 10) and Siri new-session admission (slots 1-9). Inactive elsewhere.
+import { existsSync, readFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { exactMobileTmuxIdentity } from './lib/attach/mobile-server.ts';
 import { RoomSessionGate } from './lib/room-session.ts';
 import { sweepDeadSockets } from './lib/runtime-sweep.ts';
+import { hasConversation, SiriNewSessionGate, startSiriNewSessionServer } from './lib/siri-new-session.ts';
 
 // One presentation-only source for interactive Session 10 and standalone voice.
 // Core instructions remain Pi's normal discovered prompt, never a copied voice policy.
@@ -26,7 +29,7 @@ export function registerRoomAudioVoicePrompt(
 }
 
 /** Only activates in the separately provisioned Room Audio pane. */
-export default function(pi: ExtensionAPI) {
+export function registerRoomAudioSession(pi: ExtensionAPI) {
   registerRoomAudioVoicePrompt(pi);
   let ctx: ExtensionContext | undefined;
   let gate: RoomSessionGate | undefined;
@@ -140,4 +143,54 @@ export default function(pi: ExtensionAPI) {
     if (gate?.status().requestID) return { cancel: true };
   });
   pi.on('session_shutdown', async () => { await close?.(); });
+}
+
+/** Optional ingress for the nine protected mobile panes only. Never creates,
+ * switches, resumes, resets, or reloads a Pi session. Loaded before attachments
+ * so an overlapping editor submit can be refused without consuming staged files.
+ */
+export function registerSiriNewSession(pi: ExtensionAPI, identityProbe = exactMobileTmuxIdentity) {
+  let gate: SiriNewSessionGate | undefined;
+  let stop: (() => Promise<void>) | undefined;
+  let promptActive = false, compacting = false;
+  pi.on("session_start", async (_event, ctx) => {
+    await stop?.(); stop = undefined; gate = undefined;
+    const identity = await identityProbe();
+    if (!identity || identity.slot === 10) return;
+    promptActive = false; compacting = false;
+    let root = resolve(ctx.cwd);
+    while (!existsSync(join(root, ".pi")) || !existsSync(join(root, "projects"))) {
+      const parent = dirname(root); if (parent === root) return; root = parent;
+    }
+    gate = new SiriNewSessionGate(() => {
+      const entries = ctx.sessionManager.getEntries();
+      return ctx.hasUI && ctx.isIdle() === true && ctx.hasPendingMessages() === false &&
+        !promptActive && !compacting && ctx.ui.getEditorText().length === 0 &&
+        Array.isArray(entries) && !hasConversation(entries);
+    }, text => pi.sendUserMessage(text), pending => pi.events.emit("jarvis:siri-admission", { pending })); // literal user message, no template/command expansion or queue
+    try { stop = await startSiriNewSessionServer(join(root, ".pi", "runtime", "siri-new"), identity.slot, gate, async () => (await identityProbe())?.slot === identity.slot); }
+    catch { gate.close(); } // missing capability makes Siri refuse, never use the selected slot
+  });
+  pi.on("input", (event, ctx) => {
+    if (!gate || gate.input(event)) return { action: "continue" as const };
+    if (event.source === "interactive" && ctx.hasUI) {
+      ctx.ui.setEditorText(event.text);
+      ctx.ui.notify("Siri is claiming this unused session. Your draft was retained; wait before sending.", "warning");
+    }
+    return { action: "handled" as const };
+  });
+  pi.on("message_start", event => gate?.message(event.message));
+  pi.on("ui_prompt_start", () => { promptActive = true; });
+  pi.on("ui_prompt_end", () => { promptActive = false; });
+  pi.on("session_before_compact", () => { compacting = true; });
+  pi.on("session_compact", () => { compacting = false; });
+  pi.on("session_compact_failed", () => { compacting = false; });
+  pi.on("session_shutdown", async () => { gate?.close(); await stop?.(); stop = undefined; });
+}
+
+// Room Audio first, then Siri: both precede 05-attach so overlapping input is
+// refused before staged attachments are consumed.
+export default function(pi: ExtensionAPI) {
+  registerRoomAudioSession(pi);
+  registerSiriNewSession(pi);
 }

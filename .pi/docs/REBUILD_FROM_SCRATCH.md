@@ -106,7 +106,7 @@ Then fill subsystem settings as needed:
 
 - Web/search: optional `EXA_API_KEY`
 - Google Workspace: none here; `gws` keeps its own OAuth store. Optional `GOOGLE_WORKSPACE_*` overrides in `.env` are passed to `gws` only
-- oMLX/PDF/voice: `OMLX_API_KEY`, `OMLX_64_BASE_URL`, optional `OMLX_PDF_*`, `JARVIS_VOICE_*`
+- oMLX/voice: `OMLX_API_KEY`, `OMLX_64_BASE_URL`, `JARVIS_VOICE_*`
 - Scheduler: `JARVIS_SCHEDULER_*`; leave `JARVIS_APNS_ENABLED=0` until paid enrollment and the Watch-only push activation procedure are complete
 - Browser: optional `PI_BROWSER_CHROME_PATH`, `PI_BROWSER_PROFILE_DIR`, `PI_BROWSER_KEEP_OPEN_ON_SHUTDOWN`
 - Operation JARVIS: `JARVISD_*`, `JARVIS_API_TOKEN`, `JARVIS_EMIT_EVENTS`, `SPOTIFY_*`, `KASA_*`, `VESYNC_*`, `JARVIS_AIR_PURIFIER_*`
@@ -378,7 +378,7 @@ The owner-only database keeps up to 500 sanitized results from successes with ou
 | Web search unavailable | Check stock pi-web-access package loading, provider availability, and upstream configuration (normally `~/.pi/web-search.json`). The custom `/web-access-config` command is retired. |
 | Browser tools unavailable | Run `npm install` in `.pi/extensions/50-browser`; check Google Chrome path or set `PI_BROWSER_CHROME_PATH`. |
 | On-device session titles use fallback | Build `projects/apple-foundation-models/` as above; check `bin/apple-model status --json` and Pi's `/autoname-status`. Normal Pi operation does not require this helper. |
-| PDF reads fail | Check local oMLX `OMLX_PDF_*` settings first; ensure `pdftotext` from `poppler` is installed for fallback. |
+| PDF reads fail | Ensure `pdftotext` from `poppler` is installed; PDFs are extracted with `pdftotext -layout <file> -`, not `read`. |
 | Scheduled jobs unavailable | Check `projects/operation-jarvis/data/scheduler/scheduler.sqlite`, owner-only permissions, `com.jarvis.pi-scheduler`, and `runner.py --json status`. |
 | Prior-session lookup fails | Verify the project-specific session JSONL directory in `.pi/APPEND_SYSTEM.md`; use `rg -l` to shortlist files before parsing matching records. |
 | Memory unavailable | Load the `memory` group, run `memory` with `action: "status"`, and verify `.pi/memory/memory.sqlite`; automatic prompt-time recall is intentionally disabled. |

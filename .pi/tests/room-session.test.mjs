@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RoomSessionGate } from '../extensions/lib/room-session.ts';
-import { ROOM_AUDIO_VOICE_PROMPT, registerRoomAudioVoicePrompt } from '../extensions/04-room-audio-session.ts';
+import { resolve } from 'node:path';
+import { jiti } from './helpers/pi-import.mjs';
+// jiti, not native type stripping: the merged mobile-panes extension imports Siri's parameter-property classes.
+const { ROOM_AUDIO_VOICE_PROMPT, registerRoomAudioVoicePrompt } = await jiti.import(resolve(import.meta.dirname, '../extensions/04-mobile-panes.ts'));
 let sends=[],aborts=0,ready=true;
 const gate=new RoomSessionGate({ready:()=>ready,send:t=>sends.push(t),abort:async()=>{aborts++}});
 const a='a'.repeat(32),b='b'.repeat(32);

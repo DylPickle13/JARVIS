@@ -264,8 +264,10 @@ export default function lazyTools(pi: ExtensionAPI) {
     applyBaselineToolSet(pi);
   });
 
+  // Keep search content fetching explicit: never launch later-turn background fetches.
   // A lazy tool recalled from earlier context must be loaded again before use.
   pi.on("tool_call", (event) => {
+    if (event.toolName === "web_search") (event.input as { includeContent?: boolean }).includeContent = false;
     const group = GROUP_OF_TOOL.get(event.toolName);
     if (!group || (loadedGroups.has(group) && pi.getActiveTools().includes(event.toolName))) return;
     return {

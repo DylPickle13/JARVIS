@@ -202,7 +202,7 @@ PYCONTRACT
 
 printf '%s\n' '== semantic Watch speech selection =='
 node --experimental-strip-types --input-type=module <<'NODE'
-import { selectWatchTerminalSpeech } from '../../../.pi/extensions/47-watch-terminal-speech.ts';
+import { selectWatchTerminalSpeech } from '../../../.pi/extensions/46-local-pi-session-status.ts';
 const entries = [
   { type: 'message', id: 'user0001', message: { role: 'user', content: [{ type: 'text', text: 'status' }] } },
   { type: 'message', id: 'tools001', message: { role: 'assistant', stopReason: 'toolUse', content: [
@@ -613,10 +613,10 @@ reject_match 'Watch parent must not swallow active-to-inactive wrist-down transi
 grep -q 'private func scheduleWakeRecovery()' JARVISWatch/Views/WatchTerminalView.swift
 grep -q 'self.restartIfNeeded(preserveLiveStatus: true)' JARVISWatch/Views/WatchTerminalView.swift
 grep -q 'self.successfulPollCount += 1' JARVISWatch/Views/WatchTerminalView.swift
-grep -q 'selectWatchTerminalSpeech' ../../../.pi/extensions/47-watch-terminal-speech.ts
-grep -q 'pi.on("agent_settled"' ../../../.pi/extensions/47-watch-terminal-speech.ts
-grep -q 'message.stopReason !== "stop" && message.stopReason !== "length"' ../../../.pi/extensions/47-watch-terminal-speech.ts
-grep -q 'part?.type === "text"' ../../../.pi/extensions/47-watch-terminal-speech.ts
+grep -q 'selectWatchTerminalSpeech' ../../../.pi/extensions/46-local-pi-session-status.ts
+grep -q 'pi.on("agent_settled"' ../../../.pi/extensions/46-local-pi-session-status.ts
+grep -q 'message.stopReason !== "stop" && message.stopReason !== "length"' ../../../.pi/extensions/46-local-pi-session-status.ts
+grep -q 'part?.type === "text"' ../../../.pi/extensions/46-local-pi-session-status.ts
 grep -q 'ROOM_SPEECH_URL = "http://127.0.0.1:8791/synthesize"' terminald/jarvis_terminald.py
 grep -q '"/v1/terminal/input": (False, False)' terminald/jarvis_terminald.py
 grep -q '"/v2/terminal/input": (True, False)' terminald/jarvis_terminald.py
@@ -1103,10 +1103,10 @@ grep -Fq 'client.sendToTalkSession(prompt)' HostAppIntents/JARVISPromptRuntime.s
 reject_match 'Watch Talk must stay on fixed Session 10, not allocate a new session' -qsE 'preflightNewSessionPrompt|sendToNewSession' HostAppIntents/JARVISPromptRuntime.swift
 reject_match 'prompt regained selected-slot or raw-PTY fallback' -qsE 'SlotLoader|slotLoader|JARVISTerminalSlot.load|WatchTerminalInput|client.send\(' HostAppIntents/JARVISPromptRuntime.swift
 grep -q 'v2/terminal/new-session-prompt' JARVISKit/Sources/JARVISKit/WatchTerminal.swift
-[[ -f ../../../.pi/extensions/04-siri-new-session.ts ]]
-grep -q 'pi.sendUserMessage(text)' ../../../.pi/extensions/04-siri-new-session.ts
-grep -q 'ctx.hasPendingMessages() === false' ../../../.pi/extensions/04-siri-new-session.ts
-grep -q 'ctx.ui.getEditorText().length === 0' ../../../.pi/extensions/04-siri-new-session.ts
+[[ -f ../../../.pi/extensions/04-mobile-panes.ts ]]
+grep -q 'pi.sendUserMessage(text)' ../../../.pi/extensions/04-mobile-panes.ts
+grep -q 'ctx.hasPendingMessages() === false' ../../../.pi/extensions/04-mobile-panes.ts
+grep -q 'ctx.ui.getEditorText().length === 0' ../../../.pi/extensions/04-mobile-panes.ts
 grep -q 'self.store(path, record, create=True)' terminald/siri_new_session.py
 reject_match 'Siri allocator must not reset, provision, or paste into a conversation' -qsE 'send_input\(|paste-buffer|send-keys|--continue|new-session|ensure_session\(' terminald/siri_new_session.py
 grep -q '@MainActor' HostAppIntents/JARVISPromptRuntime.swift

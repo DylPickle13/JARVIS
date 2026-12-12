@@ -12,7 +12,7 @@ const jiti = createJiti(import.meta.url, { interopDefault: true });
 const imported = await jiti.import(
   join(projectRoot, ".pi", "extensions", "46-local-pi-session-status.ts"),
 );
-const registerLocalPiSessionStatus = imported.default || imported;
+const { registerLocalPiSessionStatus } = imported;
 
 test("local lifecycle telemetry never dispatches automatic completion pushes", async () => {
   const source = await readFile(join(projectRoot, ".pi/extensions/46-local-pi-session-status.ts"), "utf8");

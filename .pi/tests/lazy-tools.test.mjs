@@ -48,7 +48,7 @@ async function realTools() {
     return () => undefined;
   } });
   for (const file of ['10-jarvis-cron.ts', '30-google-access.ts', '35-memory.ts', '44-notify.ts', '45-jarvis.ts',
-    '48-jarvis-security.ts', '50-browser/index.ts', '55-ssh-exec.ts', '56-github-cli.ts', '58-reaper-bridge.ts', '99-lazy-tools.ts']) {
+    '50-browser/index.ts', '55-ssh-exec.ts', '56-github-cli.ts', '58-reaper-bridge.ts', '99-lazy-tools.ts']) {
     (await jiti.import(join(root, '.pi/extensions', file))).default(pi);
   }
   return tools;

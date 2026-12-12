@@ -93,7 +93,7 @@ context as normal sessions. The supervisor launches from the repository root
 without a separate `--system-prompt` or `--append-system-prompt` override.
 Do not restore the old `.pi/runtime/room-audio-session/system.md` policy snapshot.
 
-The identity-gated `.pi/extensions/04-room-audio-session.ts` adds only spoken
+The identity-gated `.pi/extensions/04-mobile-panes.ts` adds only spoken
 presentation from [`../voice/APPEND_SYSTEM.md`](../voice/APPEND_SYSTEM.md): short
 natural sentences, spoken units, appropriate JARVIS wit, and no routine narration.
 Only the confirmed final response is spoken, not reasoning or tool chatter.

@@ -15,7 +15,7 @@ load_tools({ groups: ["operation_jarvis"] })
 | `operation_jarvis_security` | devices, status, capabilities | Configured Tapo aliases; read-only and on demand |
 | `operation_jarvis_automations` | list, describe, enable, disable | Explicit Tapo CLOUD rules; guarded automation changes, not shortcut execution or Pi jobs |
 
-`45-jarvis.ts` wraps existing `jarvis.py` commands. `48-jarvis-security.ts` wraps
+`45-jarvis.ts` wraps existing `jarvis.py` commands; its security/automation tools wrap
 the existing `security/security` isolated Python launcher. No daemon, SDK update,
 polling, backend control route or service restart is introduced.
 

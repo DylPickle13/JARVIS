@@ -340,11 +340,8 @@ section "Extension inventory"
 expected_extension_roots=(
   .pi/extensions/00-private-permissions.ts
   .pi/extensions/01-omlx.ts
-  .pi/extensions/02-web-search-policy.ts
-  .pi/extensions/03-codex-fast.ts
   .pi/extensions/04-delete-current-session.ts
-  .pi/extensions/04-room-audio-session.ts
-  .pi/extensions/04-siri-new-session.ts
+  .pi/extensions/04-mobile-panes.ts
   .pi/extensions/05-attach.ts
   .pi/extensions/10-jarvis-cron.ts
   .pi/extensions/30-google-access.ts
@@ -352,14 +349,11 @@ expected_extension_roots=(
   .pi/extensions/44-notify.ts
   .pi/extensions/45-jarvis.ts
   .pi/extensions/46-local-pi-session-status.ts
-  .pi/extensions/47-watch-terminal-speech.ts
-  .pi/extensions/48-jarvis-security.ts
   .pi/extensions/49-session-autoname.ts
   .pi/extensions/50-browser
   .pi/extensions/55-ssh-exec.ts
   .pi/extensions/56-github-cli.ts
   .pi/extensions/58-reaper-bridge.ts
-  .pi/extensions/60-pdf-read-result.ts
   .pi/extensions/98-slim-provider-payload.ts
   .pi/extensions/99-lazy-tools.ts
 )
@@ -456,19 +450,17 @@ function assertExactHookOwners(sources, hook, expectedOwners) {
 // making every existing prompt token uncached.
 const allExtensionSources = extensionSources('.pi/extensions');
 assertExactHookOwners(allExtensionSources, 'before_agent_start', [
-  '.pi/extensions/04-room-audio-session.ts',
+  '.pi/extensions/04-mobile-panes.ts',
   '.pi/extensions/98-slim-provider-payload.ts',
   '.pi/extensions/lib/omlx-recovery.ts',
 ]);
 assertExactHookOwners(allExtensionSources, 'before_provider_request', [
-  '.pi/extensions/03-codex-fast.ts',
   '.pi/extensions/98-slim-provider-payload.ts',
   '.pi/extensions/lib/omlx-recovery.ts',
 ]);
 assertExactHookOwners(allExtensionSources, 'before_provider_headers', []);
 assertExactHookOwners(allExtensionSources, 'context', []);
 for (const path of [
-  '.pi/extensions/03-codex-fast.ts',
   '.pi/extensions/98-slim-provider-payload.ts',
 ]) {
   const source = fs.readFileSync(path, 'utf8');

@@ -14,7 +14,7 @@ const tools = new Map(), handlers = new Map();
 let active = ['load_tools'];
 const api = { registerTool(t) { tools.set(t.name, t); }, on(name, fn) { handlers.set(name, fn); }, registerCommand() {},
   getActiveTools() { return active; }, setActiveTools(names) { active = names; }, getAllTools() { return [...tools.values()]; } };
-for (const name of ['45-jarvis', '48-jarvis-security', '99-lazy-tools', '98-slim-provider-payload']) {
+for (const name of ['45-jarvis', '99-lazy-tools', '98-slim-provider-payload']) {
   const register = await jiti.import(resolve(import.meta.dirname, `../extensions/${name}.ts`), { default: true });
   register(api);
 }

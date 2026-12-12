@@ -27,7 +27,7 @@ Short single-sentence replies may have little overlap because their first comple
 
 ## Implementation
 
-- `.pi/extensions/04-room-audio-session.ts` exports candidates only from the currently admitted voice request in verified Session 10. It forwards ordinary text, starts a new candidate per assistant message, invalidates on tool calls/errors, and retains final commitment at `agent_settled`.
+- `.pi/extensions/04-mobile-panes.ts` (Room Audio) exports candidates only from the currently admitted voice request in verified Session 10. It forwards ordinary text, starts a new candidate per assistant message, invalidates on tool calls/errors, and retains final commitment at `agent_settled`.
 - `.pi/extensions/lib/room-session.ts` retains existing admission, manual-draft, consumed-request, and exact-abort rules. Candidates do not resolve the final-answer promise or escape from manual turns.
 - `shared_room_session.py` negotiates `tts-candidates-v1` from the existing private owner descriptor. The additive `prompt_stream` action sends candidate NDJSON frames and one terminal reply, tagged with owner generation and request ID. An old owner receives one legacy prompt; uncertain requests are never replayed.
 - `room_tts_prerender.py` has one background TTS worker per voice turn, canonical sentence cleaning, exact final-text reconciliation, per-message invalidation, and cancellation/file cleanup. It reuses only current-candidate WAVs whose speech text matches a final segment, in final-answer order. Voice settings changes invalidate prepared audio.

@@ -25,7 +25,6 @@ Extensions import these shared helpers from `.pi/extensions/lib/`:
 
 - `lib/env.ts`: `.env` discovery/parsing and env lookup helpers.
 - `lib/exec.ts`: shell-free command runner that accepts an environment for one child. Tools use it to hand a credential to `gh` or `gws` without exporting it into Pi's own environment, where every `bash` command would inherit it.
-- `lib/path.ts`: safe user path normalization helpers.
 - `lib/text.ts`: truncation, tail-bounding of command output, and terminal-transcript cleanup.
 - `lib/ssh-remote-path.ts`: working-directory normalization and allow-list checks for POSIX and Windows hosts.
 - `lib/shell-quote.ts`: the one POSIX shell-quoting helper. `ssh` and the REAPER bridge build remote commands with it; `google_workspace` uses the bare-when-plain form to display commands.
@@ -37,33 +36,30 @@ Extensions import these shared helpers from `.pi/extensions/lib/`:
 
 - `00-private-permissions.ts`: enforces owner-only permissions on ignored local configuration and private runtime directories.
 - `pi-web-access`: stock pinned npm extension, loaded directly through `.pi/settings.json`.
-- `02-web-search-policy.ts`: forces `web_search` tool-call input `includeContent` to `false`, including when explicitly requested as `true`, preventing background source fetches and later-turn completion notifications. Explicit `fetch_content` calls remain unchanged. Requires `/reload` or a new session after installation; does not cancel already-running fetches.
 - `01-omlx.ts`: non-blocking two-host oMLX bridge with authenticated full-catalog discovery, metadata-driven thinking controls, verified per-model Qwen overrides, private offline caching, UI-only `/omlx-status`, deadline-free streaming, and bounded recovery. See [OMLX.md](OMLX.md) for configuration, safety limits and tests. The old context cache is read for migration; new snapshots use `.pi/runtime/omlx-catalog.json`.
-- `03-codex-fast.ts`: optional `/fast` toggle for Codex priority service tier.
 - `04-delete-current-session.ts`: current-session cleanup command.
-- `04-room-audio-session.ts`: exact Session 10 voice ingress and presentation-only guidance; inactive outside its provisioned pane.
-- `04-siri-new-session.ts`: private, exact-mobile-Pi ingress for Siri. Uses in-memory conversation evidence, busy/compaction/prompt/queue and empty-editor guards. Claims a New slot synchronously, guards overlapping input before attachment consumption, submits a literal user message and acknowledges only its message-start event. No history reset, PTY paste, runtime reload, exposed tool, or queued fallback. Existing Pi processes need an owner-controlled `/reload` after rollout to advertise this capability.
+- `04-mobile-panes.ts`: identity-gated ingress for the protected mobile tmux panes; inactive elsewhere.
+  - Room Audio: exact Session 10 voice ingress and presentation-only guidance.
+  - Siri: private, exact-mobile-Pi (slots 1–9) ingress. Uses in-memory conversation evidence, busy/compaction/prompt/queue and empty-editor guards. Claims a New slot synchronously, guards overlapping input before attachment consumption, submits a literal user message and acknowledges only its message-start event. No history reset, PTY paste, runtime reload, exposed tool, or queued fallback. Existing Pi processes need an owner-controlled `/reload` after rollout to advertise this capability.
 - `05-attach.ts`: the single parameterless `/attach` command plus the private exact-mobile-process endpoint: native selection, revisioned in-memory staging, and next-message image/path injection. It exposes no LLM tool or additional command.
 - `10-jarvis-cron.ts`: private scheduled Pi jobs and bounded local result history.
 - `30-google-access.ts`: Google Workspace tool.
 - `35-memory.ts`: explicit durable project-local memory; no prompt-time auto-recall or system-prompt mutation.
 - `44-notify.ts`: always-on `notify(title, message)` sends intentional, sanitized iPhone/Watch alerts through the existing backend. No lifecycle trigger, monitoring, or scheduling; see below.
-- `45-jarvis.ts`: focused `operation_jarvis_presence`, `operation_jarvis_media`, `operation_jarvis_plugs`, and `operation_jarvis_purifier` tools.
-- `48-jarvis-security.ts`: `operation_jarvis_security` reads and guarded `operation_jarvis_automations` cloud rules; no polling/media.
-- `46-local-pi-session-status.ts`: sends lifecycle heartbeats to `jarvisd`, reporting New, Idle, Running, Compacting, or fail-closed Unknown.
+- `45-jarvis.ts`: focused `operation_jarvis_presence`, `operation_jarvis_media`, `operation_jarvis_plugs`, and `operation_jarvis_purifier` tools, plus `operation_jarvis_security` reads/L930-5 lighting and guarded `operation_jarvis_automations` cloud rules; no polling/media.
+- `46-local-pi-session-status.ts`: local session publishers. Sends lifecycle heartbeats to `jarvisd`, reporting New, Idle, Running, Compacting, or fail-closed Unknown.
   - New means no user/assistant messages or conversation summaries in the in-memory session tree. Metadata alone does not count. A fresh message clears New; restored, forked, or compacted history stays Idle when inactive.
   - After compaction, heartbeats check `ctx.isIdle()`. There is no Waiting mode: open interactive prompts remain Running/busy for restart and completion safety.
   - Lifecycle/heartbeat events never send notifications. Automatic session-finish alerts and their one-minute cutoff are retired. The backend also rejects legacy lifecycle invocations from Pi processes that have not reloaded.
   - `jarvisd` derives Offline and fail-closed Unknown from the fixed tmux sessions.
-- `47-watch-terminal-speech.ts`: publishes only the current tmux-bound Pi session's latest completed assistant text blocks to a private Watch-speech runtime marker; thinking and tool activity are excluded.
+  - Watch speech: publishes only the current tmux-bound Pi session's latest completed assistant text blocks to a private Watch-speech runtime marker; thinking and tool activity are excluded.
 - `49-session-autoname.ts`: automatic, on-device session titles for `/resume`; see below.
 - `50-browser/`: visible Chrome control through a persistent CDP bridge, hard-scoped to a dedicated JARVIS window in the user's signed-in profile.
 - `55-ssh-exec.ts`: unrestricted configured SSH execution plus directly attached and stateful interactive PTY sessions.
 - `56-github-cli.ts`: GitHub CLI adapter with a confirmation guard; see below.
 - `58-reaper-bridge.ts`: live REAPER inline-Lua bridge.
-- `60-pdf-read-result.ts`: PDF read-result replacement via oMLX MarkItDown with local `pdftotext` fallback.
 - `98-slim-provider-payload.ts`: slims text Pi itself generates: the five built-in coding tools' descriptions/schemas and a few built-in prompt lines. JARVIS-owned tools and rules are written tersely at their source and pass through untouched, so every provider sees the same text. Never forces/flattens the initial prompt; see [prompt-cache compatibility](PROMPT_CACHE.md).
-- `99-lazy-tools.ts`: the registry of optional tool groups, their playbooks and the `load_tools` tool.
+- `99-lazy-tools.ts`: the registry of optional tool groups, their playbooks and the `load_tools` tool. Also forces `web_search` input `includeContent` to `false` (even when requested), preventing background source fetches and later-turn completion notifications; explicit `fetch_content` is unchanged.
 
 ## REAPER inspection queries
 

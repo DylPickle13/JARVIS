@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { jiti } from './helpers/pi-import.mjs';
-const { registerSecurity } = await jiti.import(resolve(import.meta.dirname, '../extensions/48-jarvis-security.ts'));
+const { registerSecurity } = await jiti.import(resolve(import.meta.dirname, '../extensions/45-jarvis.ts'));
 const { projectSecurity, runSecurity } = await jiti.import(resolve(import.meta.dirname, '../extensions/lib/operation-jarvis-security.ts'));
 const rule = { name: 'Example protocol', ref: 'a'.repeat(16), revision: 'b'.repeat(64), kind: 'automation', enabled: false };
 const configuration = { triggers: [{ model: 'T110', event: 'open', deviceId: 'SECRET' }], actions: [{ model: 'H200', configured_duration_seconds: 300, configured_alarm_tone: 'Alarm 4', configured_volume_raw: '10', thingName: 'SECRET' }], all_day: true, raw: 'SECRET' };

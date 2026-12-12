@@ -128,7 +128,7 @@ test("starting a server removes sockets of dead Pi processes and nothing else", 
 });
 
 test("Python allocator to real IPC to registered Pi hooks sends once, then refuses", async () => {
-  const { registerSiriNewSession } = await jiti.import(resolve(import.meta.dirname, "../../extensions/04-siri-new-session.ts"));
+  const { registerSiriNewSession } = await jiti.import(resolve(import.meta.dirname, "../../extensions/04-mobile-panes.ts"));
   const root = await mkdtemp("/tmp/siri-hooks-");
   await mkdir(join(root, ".pi")); await mkdir(join(root, "projects"));
   const handlers = new Map(), entries = [], sent = [];

@@ -7,7 +7,7 @@ const tools = {}; const calls = [];
 register({ registerTool(t) { tools[t.name] = t; }, async exec(command, args) { calls.push(args); return { code: 0, stdout: '{"ok":true}', stderr: '' }; } });
 const invoke = (params, tool = 'purifier') => tools[`operation_jarvis_${tool}`].execute('offline-test', params, undefined, undefined, { cwd: resolve(import.meta.dirname, '../../..') });
 test('only focused canonical tools registered, no mixed legacy names', () => {
-  assert.deepEqual(Object.keys(tools).sort(), ['operation_jarvis_media', 'operation_jarvis_plugs', 'operation_jarvis_presence', 'operation_jarvis_purifier']);
+  assert.deepEqual(Object.keys(tools).sort(), ['operation_jarvis_automations', 'operation_jarvis_media', 'operation_jarvis_plugs', 'operation_jarvis_presence', 'operation_jarvis_purifier', 'operation_jarvis_security']);
   for (const t of Object.values(tools)) {
     assert.equal(t.parameters.additionalProperties, false);
     // Presence is a read-only status adapter; only the control tools serialize.
