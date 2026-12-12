@@ -253,6 +253,19 @@ PI_SESSION_HISTORY_ROOT = Path.home() / ".pi" / "agent" / "sessions"
 MAX_PI_HISTORY_PROBE_BYTES = 1024 * 1024
 MAX_PI_HISTORY_PROBE_LINES = 4096
 MOBILE_PI_PUBLIC_LIFECYCLES = MOBILE_PI_REPORTED_LIFECYCLES | {"offline", "unknown"}
+# Pi Coding Agent release check: compares pi.dev's latest release with the
+# managed install's active version. Check only; never downloads or installs.
+PI_INSTALL_ROOT = Path(os.environ.get("JARVISD_PI_INSTALL_ROOT", str(Path.home() / ".pi" / "agent" / "install")))
+PI_LATEST_VERSION_URL = "https://pi.dev/api/latest-version"
+PI_LATEST_CHECK_SECONDS = 3600.0
+PI_LATEST_RETRY_SECONDS = 600.0
+PI_LATEST_FRESH_SECONDS = 3 * 3600.0
+PI_LATEST_TIMEOUT_SECONDS = 10.0
+PI_LATEST_MAX_BYTES = 16 * 1024
+PI_VERSION_PATTERN = re.compile(
+    r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
 
 PROTECTED_LABELS = {"com.operation-jarvis.jarvisd", "com.operation-jarvis.jarvisd-resurrector"}
 
@@ -663,7 +676,8 @@ def _fresh_local_pi_lifecycle(pid: int, *, now: dt.datetime) -> str | None:
     return status[0] if status else None
 
 
-def _mobile_pi_state(session_id: int, lifecycle: str, name: str | None = None) -> dict:
+def _mobile_pi_state(session_id: int, lifecycle: str, name: str | None = None,
+                     pi_version: object = None) -> dict:
     """Build the lifecycle response with a Build 142 compatibility activity."""
     if lifecycle not in MOBILE_PI_PUBLIC_LIFECYCLES:
         lifecycle = "unknown"
@@ -678,6 +692,9 @@ def _mobile_pi_state(session_id: int, lifecycle: str, name: str | None = None) -
     title = validated_name(name)
     if title is not None:
         result["name"] = title  # Additive; older phone/Watch clients ignore it.
+    version = _pi_version(pi_version)
+    if version is not None:
+        result["piVersion"] = version  # Additive: the Pi release this process loaded.
     return result
 
 
@@ -719,6 +736,7 @@ def _mobile_pi_session_states(*, now: dt.datetime | None = None) -> list[dict]:
     states: list[dict] = []
     for session_id, name in MOBILE_TMUX_SESSIONS:
         session_name = None
+        pi_version = None
         rows = rows_by_name[name]
         if not rows:
             lifecycle = "offline"
@@ -735,8 +753,107 @@ def _mobile_pi_session_states(*, now: dt.datetime | None = None) -> list[dict]:
                 lifecycle = status[0] if status else "unknown"
                 if status:
                     session_name = _PI_SESSION_NAMES.read(status[1].get("sessionFile"), root=PI_SESSION_HISTORY_ROOT)
-        states.append(_mobile_pi_state(session_id, lifecycle, session_name))
+                    pi_version = status[1].get("piVersion")
+        states.append(_mobile_pi_state(session_id, lifecycle, session_name, pi_version))
     return states
+
+
+def _pi_version(value: object) -> str | None:
+    if isinstance(value, str) and len(value) <= 64 and PI_VERSION_PATTERN.fullmatch(value):
+        return value
+    return None
+
+
+def _pi_version_key(version: str) -> tuple:
+    """SemVer precedence (build metadata ignored), matching Pi's own comparison."""
+    match = PI_VERSION_PATTERN.fullmatch(version)
+    if match is None:
+        raise ValueError("invalid Pi version")
+    core = tuple(int(match.group(index)) for index in (1, 2, 3))
+    prerelease = match.group(4)
+    if prerelease is None:
+        return (*core, (1,))
+    identifiers = tuple((0, int(part), "") if part.isdigit() else (1, 0, part)
+                        for part in prerelease.split("."))
+    return (*core, (0, identifiers))
+
+
+_PI_LATEST_LOCK = threading.Lock()
+_PI_LATEST: dict[str, Any] = {"version": None, "checkedAt": None, "attemptedAt": None, "error": None}
+
+
+def _pi_installed_version() -> str | None:
+    """The managed launcher's active release; new Pi processes load this version."""
+    path = PI_INSTALL_ROOT / "current-version"
+    try:
+        if path.is_symlink():
+            return None
+        with path.open("rb") as handle:
+            raw = handle.read(129)
+        if len(raw) > 128:
+            return None
+        return _pi_version(raw.decode("ascii").strip())
+    except (OSError, UnicodeError):
+        return None
+
+
+def _fetch_pi_latest_version() -> str:
+    """The same release endpoint Pi uses for its own update notice."""
+    if os.environ.get("PI_OFFLINE"):
+        raise RuntimeError("offline mode")
+    request = urllib.request.Request(PI_LATEST_VERSION_URL, headers={
+        "Accept": "application/json", "User-Agent": f"jarvisd/{VERSION}"})
+    with urllib.request.urlopen(request, timeout=PI_LATEST_TIMEOUT_SECONDS) as response:
+        raw = response.read(PI_LATEST_MAX_BYTES + 1)
+    if len(raw) > PI_LATEST_MAX_BYTES:
+        raise ValueError("latest-version response too large")
+    payload = json.loads(raw)
+    value = payload.get("version") if isinstance(payload, dict) else None
+    version = _pi_version(value.strip() if isinstance(value, str) else None)
+    if version is None:
+        raise ValueError("unsupported latest-version schema")
+    return version
+
+
+def _pi_update(*, now: float | None = None, fetch: Callable[[], str] | None = None) -> dict:
+    """Installed vs latest Pi release. An unknown/failed/expired check is not an update."""
+    now = time.time() if now is None else now
+    with _PI_LATEST_LOCK:
+        attempted = _PI_LATEST["attemptedAt"]
+        interval = (PI_LATEST_CHECK_SECONDS if _PI_LATEST["error"] is None and _PI_LATEST["version"]
+                    else PI_LATEST_RETRY_SECONDS)
+        due = attempted is None or now < attempted or now - attempted >= interval
+        if due:
+            _PI_LATEST["attemptedAt"] = now
+    if due:
+        try:
+            latest = (fetch or _fetch_pi_latest_version)()
+        except Exception:  # noqa: BLE001 - never forward network/provider error bodies
+            with _PI_LATEST_LOCK:
+                _PI_LATEST["error"] = "Latest Pi version check failed"
+        else:
+            with _PI_LATEST_LOCK:
+                _PI_LATEST.update(version=latest, checkedAt=now, error=None)
+    with _PI_LATEST_LOCK:
+        latest, checked_at, error = _PI_LATEST["version"], _PI_LATEST["checkedAt"], _PI_LATEST["error"]
+    installed = _pi_installed_version()
+    age = None if checked_at is None else max(0.0, now - checked_at)
+    fresh = latest is not None and age is not None and age <= PI_LATEST_FRESH_SECONDS
+    available = None
+    if installed is not None and fresh:
+        available = _pi_version_key(latest) > _pi_version_key(installed)
+    return {
+        "ok": installed is not None,
+        "error": None if installed is not None else "Installed Pi version unavailable",
+        "installedVersion": installed,
+        "latestVersion": latest,
+        "latestCheckedAt": (dt.datetime.fromtimestamp(checked_at, dt.timezone.utc).isoformat().replace("+00:00", "Z")
+                            if checked_at is not None else None),
+        "latestAgeSeconds": round(age, 1) if age is not None else None,
+        "latestStale": not fresh,
+        "latestError": error,
+        "updateAvailable": available,
+    }
 
 
 def _pi_sessions() -> dict:
@@ -1672,6 +1789,7 @@ class StateCoordinator(CoreStateCoordinator):
             "network": _collect_network,
             "codexQuota": _codex_quota,
             "claudeQuota": _claude_quota,
+            "piUpdate": _pi_update,
         }
         retry = {"purifier": lambda recovery: _purifier(retry=recovery)} if collectors.get("purifier") is _purifier else {}
         super().__init__(collectors, version=VERSION, started_at=START_TIME,

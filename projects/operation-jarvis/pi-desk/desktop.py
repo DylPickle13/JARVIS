@@ -19,6 +19,7 @@ from backend import clean_environment
 from tmux_runtime import command as tmux_command
 import codex_quota
 import provider_quotas
+import pi_update
 from core import ROOT, SOCKET, StatusFeed, GROUPS, ensure_group, session_group, tmux, prepare_workspace
 
 STATE = Path.home() / '.local/state/pi-desk'
@@ -39,31 +40,48 @@ HINT_STYLE = '#[norange,fg=colour245,bg=#1e1e1e,nobold,nounderscore]'
 QUOTA_OPTION = '@pi-desk-codex-quota'
 
 
-def footer_candidates(quota):
-    # Quota outranks hints, but never consumes space belonging to session tabs.
+def footer_candidates(quota, pi=None):
+    # Quota outranks the Pi update label, which outranks hints; none of them
+    # ever consumes space belonging to session tabs.
     choices = provider_quotas.label_segments(quota) if quota is not None else ()
     click = 'quotas' if provider_quotas.is_bundle(quota) else 'codex'
+    pi_label = pi_update.label_segments(pi)
     for segments in (*choices, ()):
         label = ''.join(text for text, _ in segments)
-        for hints in HINTS:
-            style = '#[align=right,norange,fg=colour245,bg=#1e1e1e,nobold,nounderscore]'
-            sections = []
-            if label:
-                # status-format passes through strftime: literal % must be %%.
-                escaped = ''.join(f'#[fg={foreground}]' + text.replace('%', '%%')
-                                  for text, foreground in segments)
-                sections.append(f'#[range=user|{click},fg={codex_quota.GREY}]{escaped}'
-                                + HINT_STYLE)
-            sections.extend(HINT_STYLE + hint for hint in hints)
-            divider = DIVIDER_STYLE + ' ┃ '
-            leading = trailing = ' ' if sections else ''
-            size = (len(label) + sum(map(len, hints)) + 3 * max(0, len(sections) - 1)
-                    + len(leading) + len(trailing))
-            yield size, style + leading + divider.join(sections) + trailing
+        for update in ((pi_label, ()) if pi_label else ((),)):
+            update_text = ''.join(text for text, _ in update)
+            for hints in HINTS:
+                style = '#[align=right,norange,fg=colour245,bg=#1e1e1e,nobold,nounderscore]'
+                sections = []
+                if update_text:
+                    sections.append('#[range=user|piupdate]' + ''.join(
+                        f'#[fg={foreground}]{text}' for text, foreground in update)
+                        + '#[norange]' + HINT_STYLE)
+                if label:
+                    # status-format passes through strftime: literal % must be %%.
+                    escaped = ''.join(f'#[fg={foreground}]' + text.replace('%', '%%')
+                                      for text, foreground in segments)
+                    sections.append(f'#[range=user|{click},fg={codex_quota.GREY}]{escaped}'
+                                    + HINT_STYLE)
+                sections.extend(HINT_STYLE + hint for hint in hints)
+                divider = DIVIDER_STYLE + ' ┃ '
+                leading = trailing = ' ' if sections else ''
+                size = (len(update_text) + len(label) + sum(map(len, hints))
+                        + 3 * max(0, len(sections) - 1) + len(leading) + len(trailing))
+                yield size, style + leading + divider.join(sections) + trailing
 
 
-def footer(available, quota):
-    return next(markup for size, markup in footer_candidates(quota) if size <= available)
+def footer(available, quota, pi=None):
+    return next(markup for size, markup in footer_candidates(quota, pi) if size <= available)
+
+
+def brand_marker(pi):
+    """Clickable update/restart glyph after PI-DESK, like the oMLX update dot."""
+    marker = pi_update.glyph(pi)
+    if marker is None:
+        return '', 0
+    glyph, color = marker
+    return (f'#[range=user|piupdate,fg={color}]{glyph}#[norange,fg=#D183E8] ', 2)
 
 VIEWER_STATUS_FORMAT = ('#{session_name}\t#{window_width}\t'
                         '#{@pi-desk-capacity}\t#{@pi-desk-session}')
@@ -211,9 +229,10 @@ def status_indicator(state, frame, background):
     return f'#[fg={color},bg={background},nobold,nounderscore]{glyph} '
 
 
-def selector(states, *, frame=0, quota=None):
-    parts = ['#[align=left,norange,fg=#D183E8,bg=#1e1e1e,nobold,nounderscore] PI-DESK '
-             '#[fg=#8a8a8a]#{?#{e|>=:#{client_width},86},┃ ,}']
+def selector(states, *, frame=0, quota=None, pi=None):
+    marker, marker_width = brand_marker(pi)
+    parts = ['#[align=left,norange,fg=#D183E8,bg=#1e1e1e,nobold,nounderscore] PI-DESK ' + marker
+             + '#[fg=#8a8a8a]#{?#{e|>=:#{client_width},' + str(86 + marker_width) + '},┃ ,}']
     for n in range(1, 11):
         key, _ = session_group(n)
         group = '#{==:#{session_name},group-' + key + '}'
@@ -228,8 +247,8 @@ def selector(states, *, frame=0, quota=None):
             parts.append(' ')
     # Legacy groups still use client-width formats rather than viewer metadata.
     right = ''
-    used = 11 + 10 * 6 + 3 * 3 + 6
-    for size, markup in reversed(list(footer_candidates(quota))):
+    used = 11 + 10 * 6 + 3 * 3 + 6 + marker_width
+    for size, markup in reversed(list(footer_candidates(quota, pi))):
         # Nested branches may pass through strftime repeatedly; generate
         # literal % only after those passes. Compare widths numerically.
         escaped = markup.replace(',', '#,').replace('%%', '#{a:37}')
@@ -238,7 +257,7 @@ def selector(states, *, frame=0, quota=None):
     return ''.join(parts)
 
 
-def responsive_selector(states, width, count, selected, *, frame=0, quota=None):
+def responsive_selector(states, width, count, selected, *, frame=0, quota=None, pi=None):
     """Fit actual terminal cells; retain clickable numbers even on tiny displays."""
     width = max(1, width)
     compact = width < 100
@@ -248,6 +267,11 @@ def responsive_selector(states, width, count, selected, *, frame=0, quota=None):
     boundaries = tuple(n for n in range(1, 10) if count > 1 and n % count == 0)
     total = len(brand) + 10 * tab_width + len(boundaries) * len(separator)
     # Decoration must not turn an otherwise complete tab row into sliding tabs.
+    # The update glyph outranks the divider: it is the only always-visible cue.
+    marker, marker_width = brand_marker(pi) if brand else ('', 0)
+    if marker and total + marker_width > width:
+        marker, marker_width = '', 0
+    total += marker_width
     brand_divider = '┃ ' if brand and total + 2 <= width else ''
     total += len(brand_divider)
     numbers = list(range(1, 11))
@@ -260,10 +284,10 @@ def responsive_selector(states, width, count, selected, *, frame=0, quota=None):
         first = max(1, min(selected - available // 2, 11 - available))
         numbers = list(range(first, min(11, first + available)))
         boundaries = ()
-    parts = [f'#[align=left,norange,fg=#D183E8,bg=#1e1e1e,nobold,nounderscore]{brand}']
+    parts = [f'#[align=left,norange,fg=#D183E8,bg=#1e1e1e,nobold,nounderscore]{brand}{marker}']
     if brand_divider:
         parts.append('#[fg=#8a8a8a]' + brand_divider)
-    used = len(brand) + len(brand_divider)
+    used = len(brand) + marker_width + len(brand_divider)
     if overflow and numbers[0] > 1 and used + len(numbers) * tab_width < width:
         parts.append('#[fg=colour245]‹')
         used += 1
@@ -284,7 +308,7 @@ def responsive_selector(states, width, count, selected, *, frame=0, quota=None):
     if overflow and numbers[-1] < 10 and used < width:
         parts.append('#[fg=colour245]›')
         used += 1
-    parts.append(footer(width - used, quota))
+    parts.append(footer(width - used, quota, pi))
     return ''.join(parts)
 
 
@@ -300,7 +324,8 @@ def apply_status_commands(commands):
 
 
 def render_viewers(states, frame, previous, warning=None, *, session_rows=None,
-                   global_rows=None, previous_global_rows=None, quota=None, quota_payload=None):
+                   global_rows=None, previous_global_rows=None, quota=None, quota_payload=None,
+                   pi=None, pi_payload=None):
     # A local tmux array shadows the entire global array, not just index 0.
     if warning is None:
         warning = (global_rows[-1] if global_rows is not None else
@@ -310,6 +335,9 @@ def render_viewers(states, frame, previous, warning=None, *, session_rows=None,
     commands = []
     if quota_payload is not None:
         commands.append(['set-option', '-g', QUOTA_OPTION, quota_payload])
+    if pi_payload is not None:
+        # Empty unless an update/restart is due; F10 switches prompts on it.
+        commands.append(['set-option', '-g', pi_update.OPTION, pi_payload])
     if global_rows is not None:
         for index, value in enumerate(global_rows):
             if previous_global_rows is None or index >= len(previous_global_rows) or previous_global_rows[index] != value:
@@ -328,7 +356,8 @@ def render_viewers(states, frame, previous, warning=None, *, session_rows=None,
         if (not workspace.is_viewer(name) or not all(v.isdecimal() for v in fields[1:])
                 or int(count) not in (1, 2, 3) or int(selected) not in range(1, 11)):
             continue
-        bar = responsive_selector(states, int(width), int(count), int(selected), frame=frame, quota=quota)
+        bar = responsive_selector(states, int(width), int(count), int(selected), frame=frame,
+                                  quota=quota, pi=pi)
         if provider_quotas.is_bundle(quota):
             extra = () if 'range=user|quotas' in bar else provider_quotas.status_rows(quota, int(width))
             current[name] = (bar, *extra, *((warning,) if warning else ()))
@@ -394,7 +423,8 @@ def configuration_version():
     import hashlib
     digest = hashlib.sha256(str(ROOT).encode())
     for name in ('desktop.py', 'native_navigation.py', 'core.py', 'layout.py',
-                 'workspace.py', 'navigate.py', 'codex_quota.py', 'provider_quotas.py', 'config/tmux.conf'):
+                 'workspace.py', 'navigate.py', 'codex_quota.py', 'provider_quotas.py',
+                 'pi_update.py', 'config/tmux.conf'):
         digest.update((ROOT / name).read_bytes())
     return digest.hexdigest()
 
@@ -425,6 +455,7 @@ def watch_status(stop):
     health = HealthMonitor(feed.backend.host)
     previous = None
     previous_quota = None
+    previous_pi = None
     viewer_rows = {}
     next_snapshot = 0
     try:
@@ -438,22 +469,28 @@ def watch_status(stop):
                     states = feed.poll()
                     quota = provider_quotas.normalize({'codexQuota': feed.quota, 'claudeQuota': feed.claude_quota})
                     encoded = json.dumps(quota, separators=(',', ':'), sort_keys=True)
+                    pi = feed.pi_update
+                    pi_encoded = (json.dumps(pi, separators=(',', ':'), sort_keys=True)
+                                  if pi_update.visible(pi) else '')
                     warning = ' '.join(filter(None, (status_line(), health_line(feed.connection, health.poll()))))
                     next_snapshot = now + SNAPSHOT_SECONDS
                 frame = animation_frame(now)
                 # Legacy groups lack viewer widths: dedicate one quota row rather
                 # than silently drop a provider. Modern viewers fit adaptively below.
-                rows = (selector(states, frame=frame), *provider_quotas.status_rows(quota, 100), warning)
+                rows = (selector(states, frame=frame, pi=pi), *provider_quotas.status_rows(quota, 100), warning)
                 viewer_rows = render_viewers(states, frame, viewer_rows, warning,
                     session_rows=session_rows, global_rows=rows if rows != previous else None,
                     previous_global_rows=previous, quota=quota,
-                    quota_payload=encoded if encoded != previous_quota else None)
+                    quota_payload=encoded if encoded != previous_quota else None,
+                    pi=pi, pi_payload=pi_encoded if pi_encoded != previous_pi else None)
                 previous = rows
                 previous_quota = encoded
+                previous_pi = pi_encoded
             except (OSError, RuntimeError, subprocess.TimeoutExpired):
                 feed.close()
                 previous = None
                 previous_quota = None
+                previous_pi = None
                 viewer_rows = {}
                 next_snapshot = 0
                 stop.wait(SNAPSHOT_SECONDS)
@@ -611,13 +648,48 @@ def show_quota(client_pid):
     tmux('display-message', '-c', client, '-d', '8000', '-l', provider_quotas.details(quota), check=False)
 
 
+def client_name(client_pid):
+    clients = tmux('list-clients', '-F', '#{client_pid}\t#{client_name}').stdout.splitlines()
+    return next((fields[1] for row in clients
+                 if len(fields := row.split('\t')) == 2 and fields[0] == str(client_pid)), None)
+
+
+def restart_prompt(client_pid):
+    """F10/indicator confirmation for one client; adds `u` only when an update exists."""
+    client = client_name(client_pid)
+    if client is None:
+        return
+    raw = tmux('show-options', '-gv', pi_update.OPTION, check=False).stdout.strip()
+    try:
+        value = json.loads(raw) if raw and len(raw) <= 4096 else None
+    except (ValueError, TypeError):
+        value = None
+    try:
+        command = pi_update.prompt(value, client)
+    except ValueError:
+        return
+    tmux(*command, check=False)
+
+
 def dispatch(args):
     if not args:
         return main()
+    if len(args) == 2 and args[0] == 'restart-prompt':
+        try:
+            restart_prompt(int(args[1]))
+        except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
+            pass  # A vanished client must not open tmux's run-shell view-mode.
+        return 0
     if len(args) != 3 or args[0] not in ('select', 'click', 'step'):
         return 2
     action, value, client = args
     if action == 'click':
+        if value == 'piupdate':
+            try:
+                restart_prompt(int(client))
+            except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
+                pass
+            return 0
         if value in ('codex', 'quotas'):
             try:
                 show_quota(int(client))

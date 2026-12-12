@@ -18,6 +18,7 @@ import queue
 import threading
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -40,6 +41,17 @@ SESSION_DIR = (
     / ("--" + str(PROJECT_ROOT).strip("/").replace("/", "-") + "--")
 )
 LOCK_PATH = PROJECT_ROOT / ".pi/runtime/jarvis-mobile-vscode-restart.lock"
+# Managed Pi install: the launcher execs releases/<current-version>. `pi update`
+# installs into a staged release, switches current-version atomically, then
+# deletes every other release except the new one and the one running the update.
+PI_INSTALL_ROOT = Path.home() / ".pi/agent/install"
+PI_VERSION_PATTERN = re.compile(
+    r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
+PI_UPDATE_TIMEOUT_SECONDS = 10 * 60
+PI_VERSION_TIMEOUT_SECONDS = 60
+ANSI_PATTERN = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)")
 
 SLOT_NAMES = {
     1: "jarvis-ios",
@@ -104,6 +116,13 @@ class SessionEvidence:
     status_path: Path
     width: int
     height: int
+    pi_version: str | None = None  # Reported by newer status extensions only.
+
+
+def _pi_version(value: object) -> str | None:
+    if isinstance(value, str) and len(value) <= 64 and PI_VERSION_PATTERN.fullmatch(value):
+        return value
+    return None
 
 
 def _utc_now() -> dt.datetime:
@@ -334,6 +353,7 @@ def snapshots_from_panes(
                     status_path=status_path,
                     width=pane.width,
                     height=pane.height,
+                    pi_version=_pi_version(payload.get("piVersion")),
                 )
             )
         except RestartError as error:
@@ -464,11 +484,12 @@ def _slot_status(snapshot: SessionEvidence, *, starting: bool = False) -> tuple[
     if payload["lifecycle"] == "unknown":
         raise RestartError("Pi lifecycle is unknown")
     return pane, replace(snapshot, lifecycle=str(payload["lifecycle"]), status_path=status_path,
-                         updated_at=_parse_timestamp(payload['updatedAt']))
+                         updated_at=_parse_timestamp(payload['updatedAt']),
+                         pi_version=_pi_version(payload.get("piVersion")))
 
 
 def _restart_when_idle(snapshots: list[SessionEvidence], *, progress: Callable[[int], None] | None = None,
-                       requests: queue.Queue | None = None) -> None:
+                       requests: queue.Queue | None = None, expected_version: str | None = None) -> None:
     pending = {item.slot: item for item in snapshots}
     starting: dict[int, tuple[SessionEvidence, float]] = {}
     errors: list[str] = []
@@ -526,6 +547,14 @@ def _restart_when_idle(snapshots: list[SessionEvidence], *, progress: Callable[[
                 errors.append(message)
                 print(message, flush=True)
             else:
+                if expected_version and current.pi_version and current.pi_version != expected_version:
+                    # A reporting Pi that loaded another release is a real failure,
+                    # not a startup race. Older extensions report nothing; accept them.
+                    message = f"slot {slot}: new Pi loaded {current.pi_version}, not {expected_version}"
+                    errors.append(message)
+                    print(message, flush=True)
+                    del starting[slot]
+                    continue
                 completed += 1
                 ready[slot] = replace(current, pane_id=pane.pane_id, pane_pid=pane.pane_pid)
                 print(f"slot {slot}: ready (PID {snapshot.pane_pid}->{pane.pane_pid}, {current.session_file.name})", flush=True)
@@ -572,9 +601,143 @@ def _restart_lock(path: Path = LOCK_PATH) -> Iterator[None]:
             file_handle.close()
 
 
+def installed_pi_version(install_root: Path = PI_INSTALL_ROOT) -> tuple[str, float]:
+    """The managed launcher's active release and when it was last switched."""
+    path = install_root / "current-version"
+    try:
+        if path.is_symlink():
+            raise RestartError("installed Pi version file is a symlink")
+        modified = path.stat().st_mtime
+        with path.open("rb") as handle:
+            raw = handle.read(129)
+    except OSError as error:
+        raise RestartError("installed Pi version is unavailable") from error
+    version = _pi_version(raw.decode("ascii", "replace").strip()) if len(raw) <= 128 else None
+    if version is None:
+        raise RestartError("installed Pi version is invalid")
+    return version, modified
+
+
+def process_start_times(pids: Sequence[int]) -> dict[int, float]:
+    """Whole-second process start times (macOS ps lstart), in this process's time zone."""
+    pids = sorted({pid for pid in pids if type(pid) is int and pid > 0})
+    if not pids:
+        return {}
+    try:
+        result = subprocess.run(
+            ["/bin/ps", "-o", "pid=,lstart=", "-p", ",".join(map(str, pids))],
+            capture_output=True, text=True, timeout=10, check=False,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RestartError("Pi process start times are unavailable") from error
+    started: dict[int, float] = {}
+    for line in (result.stdout or "").splitlines():
+        fields = line.strip().split(None, 1)
+        if len(fields) != 2 or not fields[0].isdecimal():
+            continue
+        try:
+            started[int(fields[0])] = time.mktime(time.strptime(fields[1].strip(), "%a %b %d %H:%M:%S %Y"))
+        except (ValueError, OverflowError):
+            continue
+    return started
+
+
+def require_installed_release(snapshots: Sequence[SessionEvidence], installed: str, switched_at: float,
+                              started: Mapping[int, float]) -> None:
+    """Refuse `pi update` while any live Pi may run a release the update would delete.
+
+    `pi update` keeps only the new release and the installed one. A live Pi on
+    any other release could crash on a lazy import while it waits for idle.
+    """
+    errors: list[str] = []
+    for snapshot in snapshots:
+        if snapshot.status_path.suffix != ".json":
+            continue  # Quit/dead slot: nothing running, it starts fresh.
+        if snapshot.pi_version is not None:
+            if snapshot.pi_version != installed:
+                errors.append(f"slot {snapshot.slot} runs Pi {snapshot.pi_version}, not installed {installed}")
+            continue
+        # Older status extensions do not report a version. The launcher reads
+        # current-version at exec, so a process started after its last switch
+        # loaded the installed release. ps rounds down; ties are ambiguous.
+        start = started.get(snapshot.pane_pid)
+        if start is None:
+            errors.append(f"slot {snapshot.slot} start time is unknown")
+        elif start <= switched_at:
+            errors.append(f"slot {snapshot.slot} started before Pi {installed} was installed")
+    if errors:
+        raise RestartError(
+            "Pi update refused before any change; " + "; ".join(errors)
+            + ". Restart first (y) so the update cannot remove a running release"
+        )
+
+
+def _clean_output(line: str) -> str:
+    text = ANSI_PATTERN.sub("", line)
+    return "".join(character for character in text if character.isprintable()).strip()[:200]
+
+
+def _pi_environment() -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items()
+           if key not in STALE_SSH_VARIABLES and key not in ("TMUX", "TMUX_PANE")}
+    env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    env["NO_COLOR"] = "1"
+    return env
+
+
+def run_pi_update(installed: str, *, pi_bin: Path = PI_BIN, install_root: Path = PI_INSTALL_ROOT,
+                  timeout: float = PI_UPDATE_TIMEOUT_SECONDS) -> str:
+    """Run Pi's own self-update (Pi only, never extensions), then verify the result."""
+    print(f"update: updating Pi {installed}…", flush=True)
+    try:
+        # Home, not the project: no project-local settings or trust prompts.
+        # A separate process group lets a timeout stop npm children too.
+        process = subprocess.Popen(
+            [str(pi_bin), "update"], cwd=str(Path.home()), env=_pi_environment(),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, errors="replace", start_new_session=True,
+        )
+    except OSError as error:
+        raise RestartError("Pi update could not start; no sessions were restarted") from error
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        try:
+            process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+        raise RestartError("Pi update timed out; no sessions were restarted") from error
+    for line in (output or "").splitlines()[-60:]:
+        if cleaned := _clean_output(line):
+            print(f"update-log: {cleaned}", flush=True)
+    if process.returncode != 0:
+        raise RestartError(f"Pi update failed (exit {process.returncode}); no sessions were restarted")
+    current, _ = installed_pi_version(install_root)
+    try:
+        check = subprocess.run([str(pi_bin), "--version"], cwd=str(Path.home()), env=_pi_environment(),
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               timeout=PI_VERSION_TIMEOUT_SECONDS, check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RestartError(f"Pi {current} could not be verified; no sessions were restarted") from error
+    reported = [_clean_output(line) for line in (check.stdout or "").splitlines() if line.strip()]
+    if check.returncode != 0 or reported[-1:] != [current]:
+        raise RestartError(f"Pi {current} did not verify (pi --version); no sessions were restarted")
+    if current == installed:
+        print(f"update: Pi {current} is already the latest; restarting sessions", flush=True)
+    else:
+        print(f"update: installed Pi {current} (was {installed}); restarting sessions", flush=True)
+    return current
+
+
 def restart_all(*, dry_run: bool = False, progress: Callable[[int], None] | None = None,
-                requests: queue.Queue | None = None) -> None:
-    """Preflight, restart, and verify all ten fixed Pi panes."""
+                requests: queue.Queue | None = None, update_pi: bool = False) -> None:
+    """Preflight, restart, and verify all ten fixed Pi panes; optionally update Pi first."""
     if not PROJECT_ROOT.is_dir():
         raise RestartError(f"JARVIS project root is missing: {PROJECT_ROOT}")
     if not TMUX_BIN.is_file() or not PI_BIN.is_file() or not TMUX_CONFIG.is_file():
@@ -601,8 +764,16 @@ def restart_all(*, dry_run: bool = False, progress: Callable[[int], None] | None
                 raise RestartError("jarvis-mobile tmux server is unavailable")
             pane_result.stdout = ""
         snapshots = snapshots_from_panes(pane_result.stdout or "", allow_busy=True)
+        if update_pi:
+            # Every session check above passed. Refuse before touching the install
+            # if the update could delete a release that a live Pi still runs.
+            installed, switched_at = installed_pi_version()
+            live = [item.pane_pid for item in snapshots if item.status_path.suffix == ".json"]
+            require_installed_release(snapshots, installed, switched_at, process_start_times(live))
 
         if dry_run:
+            if update_pi:
+                print(f"update: would run pi update from {installed}, then restart")
             for snapshot in snapshots:
                 print(
                     f"slot {snapshot.slot}: {snapshot.name} {snapshot.pane_id} "
@@ -610,11 +781,13 @@ def restart_all(*, dry_run: bool = False, progress: Callable[[int], None] | None
                 )
             return
 
+        expected_version = run_pi_update(installed) if update_pi else None
         # Validate every identity and status before mutation. Busy slots wait;
         # immediately before each respawn, recheck that slot's identity and idle state.
         if any(snapshot.pane_id for snapshot in snapshots):
             _source_profile()
-        _restart_when_idle(snapshots, progress=progress, requests=requests)
+        _restart_when_idle(snapshots, progress=progress, requests=requests,
+                           expected_version=expected_version)
 
 
 def _read_restart_requests(stream, requests: queue.Queue) -> None:
@@ -637,6 +810,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="perform preflight without restarting")
     parser.add_argument('--interactive-restarts', action='store_true',
                         help='accept ready-slot restart requests as JSON arrays on stdin')
+    parser.add_argument("--update-pi", action="store_true",
+                        help="run `pi update` (Pi only) after preflight, then restart all ten")
     args = parser.parse_args(argv)
     if not args.all:
         parser.error("--all is required")
@@ -645,7 +820,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         requests = queue.Queue()
         threading.Thread(target=_read_restart_requests, args=(sys.stdin, requests), daemon=True).start()
     try:
-        restart_all(dry_run=args.dry_run, requests=requests)
+        restart_all(dry_run=args.dry_run, requests=requests, update_pi=args.update_pi)
     except KeyboardInterrupt:
         print("Pi restart cancelled before completion.", file=sys.stderr)
         return 130

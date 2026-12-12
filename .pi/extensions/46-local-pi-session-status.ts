@@ -8,6 +8,19 @@ const HEARTBEAT_MS = 2_000;
 const PRUNE_INTERVAL_MS = 60_000;
 const MAX_STATUS_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
+// The Pi release this process loaded (not the installed one), so Pi Desk can
+// show sessions still awaiting a restart after `pi update`. Optional: a host
+// without Pi's module alias (standalone tests) simply reports null.
+async function loadedPiVersion(): Promise<string | null> {
+  try {
+    const module: { VERSION?: unknown } = await import("@earendil-works/pi-coding-agent");
+    const value = module?.VERSION;
+    return typeof value === "string" && /^[0-9A-Za-z.+-]{1,64}$/.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 type LocalPiSessionLifecycle = "new" | "idle" | "running" | "compacting" | "unknown";
 
 // Inspect session entries, not visible terminal text or file size. Metadata-only
@@ -62,6 +75,8 @@ export default function registerLocalPiSessionStatus(pi: ExtensionAPI) {
   // Telemetry only. Intentional pushes are sent by the separate notify tool.
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let lastPruneMs = 0;
+  let piVersion: string | null = null;
+  const piVersionReady = loadedPiVersion().then((value) => { piVersion = value; });
 
   function shouldPruneStatusFile(filePath: string, now: number): boolean {
     if (filePath === statusPath) return false;
@@ -125,6 +140,7 @@ export default function registerLocalPiSessionStatus(pi: ExtensionAPI) {
         pid: process.pid,
         lifecycle,
         hasConversation: hasConversation ?? null,
+        piVersion,
         source: "pi-extension-local-session-status",
         reason,
         cwd,
@@ -186,6 +202,7 @@ export default function registerLocalPiSessionStatus(pi: ExtensionAPI) {
     compacting = false;
     lifecycle = resolvedLifecycle(ctx.isIdle());
     pruneStatusDir(true);
+    await piVersionReady; // Already settled in practice; never rejects.
     writeStatus("session-start");
     ensureHeartbeat();
   });

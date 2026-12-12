@@ -92,6 +92,26 @@ Coding workspaces adapt automatically to the terminal width, keeping the selecte
 session visible and focused. No extra menu pane. Last selected session is restored
 independently on each machine.
 
+### Pi update indicator — 2026-12-12
+
+Like the oMLX update dot in jarvis-app, a glyph after `PI-DESK` shows when the Pi
+Coding Agent behind the ten sessions needs attention; nothing is shown otherwise:
+
+| Header | Meaning | Action |
+| --- | --- | --- |
+| green `↑` + `Pi ↑1.10.0` | pi.dev has a newer release than the installed one | F10, then `u` |
+| amber `↻` + `Pi 1.10.0 ↻2/10` | installed, but 2 sessions still run an older release | F10, then `y` |
+
+The glyph takes two cells and never turns complete tabs into sliding tabs. The
+right-hand label yields before provider quotas; hints yield first. Clicking the
+glyph or label opens the same prompt as F10. jarvisd checks
+`https://pi.dev/api/latest-version` (Pi's own update source) hourly, retries
+failures after ten minutes, and treats a check older than three hours, a failed
+check or an older host as **no update**. Installed version: the managed launcher's
+`~/.pi/agent/install/current-version`. Per-session versions come from the status
+extension (`piVersion`); sessions that have not restarted since it was added do
+not report and are not counted. The check never downloads or installs anything.
+
 ### Codex and Claude quota in the header
 
 The header shows **remaining** account-wide quota for both subscriptions, using
@@ -192,7 +212,7 @@ setting until it closes.
 | Ctrl+A, then g | Selection alternative for Mac function/media keys |
 | Ctrl + ←/→ | Previous/next session, crossing group boundaries |
 | Click a pane | Focus that pane |
-| F10 or Ctrl+A, then Shift+R | Confirm in the top bar, then restart in the background |
+| F10 or Ctrl+A, then Shift+R | Confirm in the top bar, then restart in the background; with an update available: `y` restart, `u` update Pi then restart, `n`/Esc cancel |
 | Ctrl+A, then d | Leave this viewer; agents keep running |
 
 Clicks and numbered selections within a ready visible group use a focus-only path,
@@ -273,7 +293,29 @@ link gesture (Cmd-click on macOS). Plain URL detection is provided by VS Code.
 ```sh
 pi-desk restart            # press Enter to confirm; Ctrl+C to cancel
 pi-desk restart --dry-run  # preflight only, no changes
+pi-desk restart --update   # run `pi update` (Pi only) first, then restart all ten
+pi-desk restart --update --dry-run  # preflight + update guard, no changes
 ```
+
+**Update, then restart (`u`).** Shown only while an update is available. On
+mac-mini-64 the helper (`--update-pi`) first runs the normal ten-session preflight,
+then refuses before any change if a live session might still run a release other
+than the installed one: `pi update` deletes every release except the new one and
+the one running the update, and a busy session waiting for idle could crash on a
+lazy import. Sessions reporting `piVersion` must match; older ones must have started
+after `current-version` last changed (whole-second `ps` start time; ties refuse).
+It then runs `.pi/scripts/pi-cli update` from the home directory (Pi only, no
+extensions, no terminal, 10-minute limit), requires exit 0, a valid new
+`current-version` and a matching `pi --version`, and only then restarts all ten
+exactly as `y` does; respawned panes load the new release through the launcher.
+A session that restarts but reports another release fails that slot. Any failure
+before the restart says **no sessions were restarted**; Pi's staged install keeps
+the previous release active. If Pi is already current it simply restarts. `u`
+while a restart is running is refused (`y` keeps requeueing ready sessions).
+Progress shows `Restart: updating Pi 1.9.1…`, then the usual counts; Pi's own
+output is kept in `restart.log` as `update-log:` lines. Rollback: Pi keeps the
+previous release, so `echo 1.9.1 > ~/.pi/agent/install/current-version`, then F10
+and `y`.
 
 F10 asks for confirmation in the top bar, then runs in the background with
 progress in the top status area; session navigation and input remain available.

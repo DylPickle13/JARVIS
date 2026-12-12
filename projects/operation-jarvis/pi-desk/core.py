@@ -13,6 +13,7 @@ import termios
 from backend import clean_environment, load
 from tmux_runtime import command as tmux_command
 from codex_quota import normalize as normalize_quota, UNAVAILABLE
+import pi_update
 
 ROOT = Path(__file__).resolve().parent
 SOCKET = 'pi-desk'
@@ -37,6 +38,7 @@ class StatusFeed:
         self.states = {}
         self.quota = dict(UNAVAILABLE)
         self.claude_quota = dict(UNAVAILABLE)
+        self.pi_update = dict(pi_update.UNAVAILABLE)
         self.received = 0
         self.retry_at = 0
         self.started = 0
@@ -57,6 +59,7 @@ class StatusFeed:
         self.states = {}
         self.quota = dict(UNAVAILABLE)
         self.claude_quota = dict(UNAVAILABLE)
+        self.pi_update = dict(pi_update.UNAVAILABLE)
         self.received = 0
 
     def fail(self):
@@ -97,6 +100,8 @@ class StatusFeed:
                                 self.states = valid_states(payload)
                                 self.quota = normalize_quota(payload.get('codexQuota'))
                                 self.claude_quota = normalize_quota(payload.get('claudeQuota'))
+                                # Older hosts omit the field: no indicator, never a guess.
+                                self.pi_update = pi_update.normalize(payload.get('piUpdate'))
                                 self.received = now
                                 self.failed = False
                                 available = any(state != 'unknown' for state in self.states.values())
@@ -106,11 +111,14 @@ class StatusFeed:
                                 self.states = {}
                                 self.quota = dict(UNAVAILABLE)
                                 self.claude_quota = dict(UNAVAILABLE)
+                                self.pi_update = dict(pi_update.UNAVAILABLE)
                                 self.connection = 'Mac connected · Invalid status data'
         if self.process and now - (self.received or self.started) > STALE_AFTER:
             self.fail()
         self.quota = normalize_quota(self.quota)
         self.claude_quota = normalize_quota(self.claude_quota)
+        if now - self.received >= STALE_AFTER:
+            self.pi_update = dict(pi_update.UNAVAILABLE)
         return self.states if now - self.received < STALE_AFTER else {}
 
 

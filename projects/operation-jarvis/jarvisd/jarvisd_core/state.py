@@ -36,7 +36,7 @@ class ControlReadFence:
 class StateCoordinator:
     """Background, single-flight subsystem cache for the state endpoint."""
 
-    NONCRITICAL_SUBSYSTEMS = frozenset({"codexQuota", "claudeQuota"})
+    NONCRITICAL_SUBSYSTEMS = frozenset({"codexQuota", "claudeQuota", "piUpdate"})
     CLAUDE_MIN_REQUEST_SECONDS = 120.0
     CLAUDE_BACKOFF_BASE_SECONDS = 300.0
     CLAUDE_BACKOFF_MAX_SECONDS = 1800.0
@@ -50,6 +50,8 @@ class StateCoordinator:
         "network": 60.0,
         "codexQuota": 60.0,
         "claudeQuota": 120.0,
+        # Local file read; the pi.dev release check inside is cached hourly.
+        "piUpdate": 10.0,
     }
     DEFAULT_IDLE_INTERVALS = {
         "pi": 60.0,
@@ -61,6 +63,7 @@ class StateCoordinator:
         "network": 600.0,
         "codexQuota": 300.0,
         "claudeQuota": 300.0,
+        "piUpdate": 60.0,
     }
     # A recent last-good control value remains usable while its next collection
     # is in flight. Sustained age, missing data, pending write verification, or
@@ -70,6 +73,7 @@ class StateCoordinator:
         "purifier": 90.0,
         "codexQuota": 900.0,
         "claudeQuota": 900.0,
+        "piUpdate": 300.0,
         "pi": 180.0,
         "services": 660.0,
         "network": 1260.0,

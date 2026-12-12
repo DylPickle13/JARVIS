@@ -447,5 +447,204 @@ class MobileVscodeRestartTests(unittest.TestCase):
             restart.parse_fixed_panes("\n".join(rows))
 
 
+class PiUpdateRestartTests(unittest.TestCase):
+    """`--update-pi`: fake Pi executables and fixture installs only."""
+    fixture = MobileVscodeRestartTests.fixture
+    setUp = MobileVscodeRestartTests.setUp
+    tearDown = MobileVscodeRestartTests.tearDown
+
+    def snapshots(self, versions=None):
+        if not hasattr(self, "_fixture"):
+            self._fixture = self.fixture()
+        root, status, sessions, now, output, _ = self._fixture
+        for slot in restart.SLOT_NAMES:
+            path = status / f"{10_000 + slot}-session.json"
+            payload = json.loads(path.read_text())
+            payload.pop("piVersion", None)
+            if slot in (versions or {}):
+                payload["piVersion"] = versions[slot]
+            path.write_text(json.dumps(payload))
+        return restart.snapshots_from_panes(output, project_root=root, status_dir=status,
+                                            expected_session_dir=sessions, now=now)
+
+    def install(self, version="1.9.1"):
+        root = Path(self.tempdir.name) / "install"
+        root.mkdir(exist_ok=True)
+        (root / "current-version").write_text(version + "\n")
+        return root
+
+    def fake_pi(self, install_root, *, update_to="1.10.0", exit_code=0, sleep=0, version_output=None):
+        script = Path(self.tempdir.name) / "pi"
+        report = f"printf '%s\\n' '{version_output}'" if version_output else f"cat '{install_root}/current-version'"
+        script.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = update ]; then\n"
+            f"  sleep {sleep}\n"
+            "  printf 'Updating managed pi installation...\\n'\n"
+            "  printf '\\033[32mUpdated pi\\033[0m\\n'\n"
+            f"  [ {exit_code} -eq 0 ] && printf '{update_to}\\n' > '{install_root}/current-version'\n"
+            f"  exit {exit_code}\n"
+            "fi\n"
+            f"[ \"$1\" = --version ] && {report}\n")
+        script.chmod(0o700)
+        return script
+
+    def test_snapshots_carry_reported_pi_versions(self):
+        snapshots = self.snapshots({1: "1.9.1", 2: "not a version"})
+        self.assertEqual([item.pi_version for item in snapshots[:3]], ["1.9.1", None, None])
+
+    def test_installed_version_is_validated(self):
+        root = self.install("1.9.1")
+        version, switched = restart.installed_pi_version(root)
+        self.assertEqual(version, "1.9.1")
+        self.assertGreater(switched, 0)
+        for content in ("", "latest", "../1.9.0", "1.9.1 && rm"):
+            with self.subTest(content=content):
+                (root / "current-version").write_text(content)
+                with self.assertRaises(restart.RestartError):
+                    restart.installed_pi_version(root)
+        (root / "current-version").unlink()
+        with self.assertRaisesRegex(restart.RestartError, "unavailable"):
+            restart.installed_pi_version(root)
+        (root / "current-version").symlink_to(root / "target")
+        (root / "target").write_text("1.9.1")
+        with self.assertRaisesRegex(restart.RestartError, "symlink"):
+            restart.installed_pi_version(root)
+
+    def test_release_guard_uses_reported_versions_then_start_times(self):
+        snapshots = self.snapshots({slot: "1.9.1" for slot in range(1, 11)})
+        restart.require_installed_release(snapshots, "1.9.1", 1000.0, {})
+        mixed = self.snapshots({1: "1.9.0"})
+        started = {item.pane_pid: 1001.0 for item in mixed}
+        with self.assertRaisesRegex(restart.RestartError, r"before any change; slot 1 runs Pi 1\.9\.0"):
+            restart.require_installed_release(mixed, "1.9.1", 1000.0, started)
+        legacy = self.snapshots()
+        restart.require_installed_release(legacy, "1.9.1", 1000.0, {item.pane_pid: 1001.0 for item in legacy})
+        # ps reports whole seconds: a start in the same second as the switch is ambiguous.
+        started = {item.pane_pid: 1001.0 for item in legacy}
+        started[legacy[2].pane_pid] = 1000.0
+        del started[legacy[4].pane_pid]
+        with self.assertRaisesRegex(restart.RestartError,
+                                    "slot 3 started before Pi 1.9.1.*slot 5 start time is unknown"):
+            restart.require_installed_release(legacy, "1.9.1", 1000.4, started)
+        # A quit slot runs nothing and starts fresh on the new release.
+        dead = [restart.replace(item, status_path=Path(self.tempdir.name)) for item in legacy]
+        restart.require_installed_release(dead, "1.9.1", 1000.0, {})
+
+    def test_process_start_times_parse_ps_lstart(self):
+        output = "  101 Fri Dec 11 14:44:31 2026\n  102 garbage\n"
+        completed = subprocess.CompletedProcess([], 0, stdout=output, stderr="")
+        with patch.object(restart.subprocess, "run", return_value=completed) as run:
+            started = restart.process_start_times([102, 101, 0, True])
+        expected = restart.time.mktime(restart.time.strptime("Fri Dec 11 14:44:31 2026", "%a %b %d %H:%M:%S %Y"))
+        self.assertEqual(started, {101: expected})
+        self.assertEqual(run.call_args.args[0], ["/bin/ps", "-o", "pid=,lstart=", "-p", "101,102"])
+        self.assertEqual(run.call_args.kwargs["env"]["LC_ALL"], "C")
+        self.assertEqual(restart.process_start_times([]), {})
+
+    def test_update_runs_pi_only_from_home_and_verifies_the_new_release(self):
+        root = self.install()
+        pi = self.fake_pi(root)
+        with patch("builtins.print") as output:
+            self.assertEqual(restart.run_pi_update("1.9.1", pi_bin=pi, install_root=root), "1.10.0")
+        lines = [call.args[0] for call in output.call_args_list]
+        self.assertEqual(lines[0], "update: updating Pi 1.9.1…")
+        self.assertIn("update-log: Updated pi", lines)  # ANSI removed
+        self.assertEqual(lines[-1], "update: installed Pi 1.10.0 (was 1.9.1); restarting sessions")
+        with patch.object(restart.subprocess, "Popen", wraps=restart.subprocess.Popen) as popen, \
+             patch("builtins.print"):
+            restart.run_pi_update("1.10.0", pi_bin=pi, install_root=root)
+        update = popen.call_args_list[0]
+        self.assertEqual(update.args[0], [str(pi), "update"])
+        self.assertEqual(update.kwargs["cwd"], str(Path.home()))
+        self.assertIs(update.kwargs["stdin"], subprocess.DEVNULL)
+        self.assertNotIn("TMUX", update.kwargs["env"])
+        self.assertTrue(update.kwargs["start_new_session"])
+
+    def test_already_latest_still_restarts(self):
+        root = self.install("1.10.0")
+        pi = self.fake_pi(root, update_to="1.10.0")
+        with patch("builtins.print") as output:
+            self.assertEqual(restart.run_pi_update("1.10.0", pi_bin=pi, install_root=root), "1.10.0")
+        self.assertIn("already the latest", output.call_args_list[-1].args[0])
+
+    def test_failed_unverified_or_timed_out_update_restarts_nothing(self):
+        root = self.install()
+        for options, pattern in (({"exit_code": 3}, r"failed \(exit 3\)"),
+                                 ({"version_output": "1.9.1"}, "did not verify"),
+                                 ({"sleep": 5}, "timed out")):
+            with self.subTest(options=options):
+                (root / "current-version").write_text("1.9.1\n")
+                pi = self.fake_pi(root, **options)
+                with patch("builtins.print"), \
+                     self.assertRaisesRegex(restart.RestartError, pattern + ".*no sessions were restarted"):
+                    restart.run_pi_update("1.9.1", pi_bin=pi, install_root=root, timeout=1)
+
+    def test_update_mode_order_and_guard_failure_changes_nothing(self):
+        snapshots = self.snapshots()
+        calls = []
+        listing = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        common = dict(
+            _restart_lock=lambda: __import__("contextlib").nullcontext(),
+            _run_tmux=lambda *a, **k: listing,
+            snapshots_from_panes=lambda *a, **k: snapshots,
+            installed_pi_version=lambda: (calls.append("installed"), ("1.9.1", 1000.0))[1],
+            process_start_times=lambda pids: (calls.append(("started", len(pids))), {})[1],
+            run_pi_update=lambda installed: (calls.append(("update", installed)), "1.10.0")[1],
+            _source_profile=lambda: calls.append("profile"),
+            _restart_when_idle=lambda s, **k: calls.append(("restart", k["expected_version"])),
+        )
+        guard = lambda *a: calls.append("guard")
+        with patch.multiple(restart, **common, require_installed_release=guard), \
+             patch.object(restart.Path, "is_dir", return_value=True), \
+             patch.object(restart.Path, "is_file", return_value=True):
+            restart.restart_all(update_pi=True)
+            self.assertEqual(calls, ["installed", ("started", 10), "guard", ("update", "1.9.1"),
+                                     "profile", ("restart", "1.10.0")])
+            calls.clear()
+            restart.restart_all()
+            self.assertEqual(calls, ["profile", ("restart", None)])
+            calls.clear()
+            with patch("builtins.print") as output:
+                restart.restart_all(update_pi=True, dry_run=True)
+            self.assertNotIn(("update", "1.9.1"), calls)
+            self.assertIn("would run pi update from 1.9.1", output.call_args_list[0].args[0])
+            calls.clear()
+        def refuse(*args):
+            raise restart.RestartError("Pi update refused before any change; slot 1 runs Pi 1.9.0")
+        with patch.multiple(restart, **common, require_installed_release=refuse), \
+             patch.object(restart.Path, "is_dir", return_value=True), \
+             patch.object(restart.Path, "is_file", return_value=True):
+            with self.assertRaisesRegex(restart.RestartError, "refused before any change"):
+                restart.restart_all(update_pi=True)
+        self.assertEqual(calls, ["installed", ("started", 10)])
+
+    def test_restarted_pi_on_a_different_release_is_a_slot_failure(self):
+        snapshots = self.snapshots()[:3]
+        loaded = {1: "1.10.0", 2: "1.9.1", 3: None}
+        def inspect(snapshot, *, starting=False):
+            pane = restart.PaneEvidence(snapshot.name, "0", "0", snapshot.pane_id,
+                                        "0", snapshot.pane_pid + 100, 80, 24)
+            if starting:
+                return pane, restart.replace(snapshot, pi_version=loaded[snapshot.slot])
+            return pane, snapshot
+        with patch.object(restart, "_slot_status", side_effect=inspect), \
+             patch.object(restart, "_respawn"), patch.object(restart, "_set_latest_window_size"), \
+             patch.object(restart.time, "sleep"), patch("builtins.print") as output:
+            progress = []
+            with self.assertRaisesRegex(restart.RestartError, r"slot 2: new Pi loaded 1\.9\.1, not 1\.10\.0"):
+                restart._restart_when_idle(snapshots, progress=progress.append, expected_version="1.10.0")
+        self.assertEqual(progress, [1, 2])  # slot 3's older extension reports nothing
+        self.assertTrue(any("slot 1: ready" in call.args[0] for call in output.call_args_list))
+
+    def test_cli_flag_reaches_restart_all(self):
+        with patch.object(restart, "restart_all") as run:
+            self.assertEqual(restart.main(["--all", "--update-pi"]), 0)
+        self.assertTrue(run.call_args.kwargs["update_pi"])
+        with patch.object(restart, "restart_all") as run:
+            restart.main(["--all"])
+        self.assertFalse(run.call_args.kwargs["update_pi"])
+
+
 if __name__ == "__main__":
     unittest.main()

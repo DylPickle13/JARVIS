@@ -90,7 +90,7 @@ class RestartStatusTests(unittest.TestCase):
             socket_factory.return_value.recv.side_effect = [b'[2, 4]', BlockingIOError()]
             spawn.return_value = Mock(stdout=io.StringIO(''), wait=Mock(return_value=0))
             self.assertEqual(progress.run(), 0)
-            backend.return_value.restart.assert_called_once_with(interactive=True)
+            backend.return_value.restart.assert_called_once_with(interactive=True, update=False)
             spawn.return_value.stdin.write.assert_called_once_with('[2, 4]\n')
             spawn.return_value.stdin.flush.assert_called_once()
             self.assertFalse((progress.STATE / 'restart-control.sock').exists())

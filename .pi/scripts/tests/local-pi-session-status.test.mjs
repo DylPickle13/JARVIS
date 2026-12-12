@@ -58,6 +58,9 @@ test("local Pi lifecycle remains running until settled without a separate Waitin
   try {
     await emit("session_start", { reason: "resume" });
     assert.equal((await statusPayload(root)).version, 2);
+    // Loaded Pi release: optional, and null without Pi's module alias.
+    const reported = (await statusPayload(root)).piVersion;
+    assert.ok(reported === null || /^[0-9A-Za-z.+-]{1,64}$/.test(reported));
     assert.equal((await statusPayload(root)).lifecycle, "idle");
 
     idle = false;

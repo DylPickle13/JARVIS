@@ -785,7 +785,7 @@ class BackendTests(unittest.TestCase):
                                                     '--client', '/dev/test-client']), \
                  mock.patch('restart_status.run', return_value=code) as run:
                 self.assertEqual(cli.main(), code)
-                run.assert_called_once_with(client='/dev/test-client')
+                run.assert_called_once_with(client='/dev/test-client', update=False)
 
     def test_restart_client_requires_confirmed_request(self):
         with mock.patch.object(cli.sys, 'argv', ['pi-desk', 'restart', '--client', '/dev/test-client']), \
