@@ -17,11 +17,19 @@ checks passed**, including a real PTY/tmux check of the one-key prompt and F10 s
   nothing was installed there.
 - **First real use** (owner-approved), dispatched exactly as `u`: `pi update` 1.9.1 →
   1.10.0 verified (1.9.1 retained, 1.9.0 pruned); sessions #2, #3, #5–#10 restarted and
-  report `piVersion` 1.10.0. #1 (busy) and #4 (the session running the rollout) were
-  waiting for idle at the time of writing.
-
-The open viewer still runs the old in-memory monitor: **Ctrl+A then d, then reopen
-`pi-desk`** to load the indicator and the new F10 prompt. Agents keep running.
+  report `piVersion` 1.10.0. #1 and #4 followed once idle; status at 12:27:06 EST:
+  `Complete — Pi 1.10.0; all sessions ready.` jarvisd reports installed = latest =
+  1.10.0, `updateAvailable: false`.
+- **Viewer reopened** by the owner after relaunching VS Code: new client attached,
+  `@pi-desk-pi-update` empty (no glyph; F10 shows plain y/n), as designed.
+- **VS Code incident (not caused by this change):** between 12:21 and 12:26 the
+  integrated terminal stopped starting shells, then VS Code was quit cleanly at 12:27
+  (exit 0, no crash report). Pi Desk opened, drew and detached cleanly 4/4 times in a
+  private PTY; the pre-change backup produced the same ~250 KB/s output, so the
+  release did not add load. Likely contributor: the busy-session spinner repaints the
+  whole client ~12×/s (~250 KB/s; ~58 KB/s with `PI_DESK_SPINNER=off`) while VS Code
+  had fallen back to its DOM renderer since Dec 10. Workaround: `PI_DESK_SPINNER=off
+  pi-desk`. Also removed 349 dead test sockets from `/private/tmp/tmux-501/`.
 
 # Raspberry Pi client retired — 2026-10-20
 
