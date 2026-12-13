@@ -1552,7 +1552,7 @@ public enum WatchTerminalLayout {
     /// Fixed Watch mirror size for terminal output and the live Pi editor.
     /// Panes wider than the Watch reflow locally instead of shrinking glyphs;
     /// the authoritative PTY is never resized.
-    public static let mirrorFontSize = 9.0
+    public static let mirrorFontSize = 7.5
     /// Pi status rows beneath the editor stay compact to preserve output rows.
     public static let mirrorFooterFontSize = 5.5
     public static let promptFontSize = 10.5

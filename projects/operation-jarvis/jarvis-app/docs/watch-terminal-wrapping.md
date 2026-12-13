@@ -124,6 +124,40 @@ fitting panes keep exact columns, footer range for both editor fixtures). A Seri
 seam-free boxes. Build 273 was installed on both devices; see
 [operations](operations.md#larger-watch-terminal-font--build-273-installed-on-both-devices).
 
+## Immersive terminal and 7.5 pt text — build 274
+
+Owner feedback on 273: 9 pt was larger than needed, and the header and dock took
+~40% of the display. Build 274 makes the terminal immersive.
+
+- **Font:** `WatchTerminalLayout.mirrorFontSize` is **7.5 pt** (≈39 cells on a
+  Series 11 46 mm; 9.5 pt pixel-aligned rows). Footer status rows stay 5.5 pt.
+- **Hidden by default:** terminal text uses the full terminal height (6 pt top /
+  3 pt bottom insets clear the hint strip and rounded display corners). That is
+  ~19 output rows instead of ~9 with 273's always-visible header and dock.
+- **Tap toggles** the header and dock; they auto-hide after 4 s idle. Every dock,
+  key-palette and speaker action resets the timer; **Enter** hides after 1.5 s so the
+  response is readable. Swipes still need 24 pt of travel, so taps never page.
+- **Header** slides in over the oldest rows on a near-opaque fade (no text reflow).
+  The **dock** pushes the bottom-aligned output up, so the live editor stays visible
+  while typing. The dock is hidden, never removed, so a keyboard presented by its
+  Input field survives auto-hide.
+- **Pinned:** the dock stays while the key palette is open, Ctrl is latched, or
+  input/backspace is in flight. The header stays while speech plays or the terminal
+  is not live. VoiceOver always shows both; Always-On always hides both.
+- **Reveals:** opening the terminal (including notification taps) shows both for 3 s;
+  switching sessions shows the header for 1.5 s.
+- **Hints while hidden:** the 2 pt session strip, a status dot only when not live,
+  and the Crown `↑N` history offset. They are non-interactive.
+- Reduce Motion uses fades only. The rules live in the pure, unit-tested
+  `WatchTerminalChromeState`/`WatchTerminalChromeTiming` (`WatchTerminalChrome.swift`).
+
+The Watch double-tap shortcut was considered and deliberately not used. Wrist flick is
+not offered to third-party apps.
+
+**Physical acceptance:** tap toggling and auto-hide, typing through Input and Enter,
+the key palette, Always-On, and whether the first/last rows clear the rounded
+corners. Simulator screenshots do not apply the display's corner mask.
+
 ## Physical acceptance (installed build 249)
 
 1. Open Session 10 with its existing wide pane. Confirm the complete final answer

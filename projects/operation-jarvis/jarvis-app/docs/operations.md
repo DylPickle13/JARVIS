@@ -1,5 +1,40 @@
 # Native app build and operations
 
+## Immersive Watch terminal — build 274 installed on both devices
+
+Owner request: 7.5 pt text, header and dock shown only on touch with auto-hide, hints
+while hidden, no double-tap (**“proceed”**, installation **“go”**). Build **274** is
+installed build-273 app inputs plus `WatchTerminalChrome.swift` (new),
+`WatchTerminal.swift`, `WatchTerminalTests.swift`, `WatchTerminalView.swift`,
+`project.yml` and `project.pbxproj` (frozen from `72f3238` plus `build274.patch`). See
+[the design](watch-terminal-wrapping.md#immersive-terminal-and-75-pt-text--build-274).
+
+Frozen validation passed **220 native tests, 395 shared cases (3 expected skips),
+46 terminal tests, 196 artwork assertions, the watchOS simulator build and the signed
+Release archive**. All four bundles carry build 274 and team `5GB5BU49Q8`, pass strict
+`codesign` verification, have entitlements identical to 273, and are sealed. The
+dependency lock is unchanged.
+
+The Watch's local-network developer tunnel was intermittent. Two attempts stopped at the
+read-only Watch identity gate with zero writes: `deployment/` (tunnel dropped 5 s after a
+successful warm-up) and `deployment-retry1/` (warm-up timed out, RemotePairingError
+1001). Within the same fresh owner approval, `deployment-retry2/` repeated only the
+read-only warm-up (at most 3 times) until the tunnel was up. It passed both-device
+preflight (iPhone wired, Watch local network, both at 273), then installed and launched
+**274 once per device**. The installed version and the running process were verified
+for each device. The script then stopped at its final read-only Watch version re-check
+when the tunnel dropped again. An independent read-only inventory confirmed Watch 274
+(`watch-final-version-manual-1.json`) at **21:49 EST, December 12, 2026**; no write was
+retried. All 20 protected service records were unchanged, existing Pi panes were
+preserved, and no service restart or terminal input occurred. Exact signed **273**
+remains rollback. Physical acceptance remains owner review.
+
+If the Watch tunnel is flaky: keep the Watch screen awake and on Wi-Fi (near the
+iPhone it may use Bluetooth only), and warm the tunnel with a read-only
+`devicectl device info apps` immediately before each identity gate.
+
+Private artifact: `20261213T023757Z-build274-watch-immersive-terminal` (`deployment-retry2/result.json`, `DEPLOYED.txt`).
+
 ## Larger Watch terminal font — build 273 installed on both devices
 
 Owner request **“make the terminal font bigger and more readable … only the terminal
@@ -891,8 +926,8 @@ installation remain separate operations; the app installer restarts no services.
 
 ## Current recovery retention and cleanup
 
-Current signed recovery archives are **273** (installed and independently verified on
-both devices) and **272** (exact immediate signed rollback). After the build-273 commit
+Current signed recovery archives are **274** (installed and independently verified on
+both devices) and **273** (exact immediate signed rollback); **272** is also retained. After the build-273 commit
 [`1a3191d`](https://github.com/DylPickle13/JARVIS/commit/1a3191d) was pushed, the owner
 requested removal of stale rollbacks and backups. At **21:20 EST, December 12, 2026**,
 the superseded signed archives **270** and **271** and the regenerable 272/273 build

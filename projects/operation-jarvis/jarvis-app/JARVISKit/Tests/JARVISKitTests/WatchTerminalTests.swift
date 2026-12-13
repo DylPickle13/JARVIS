@@ -163,7 +163,7 @@ final class WatchTerminalTests: XCTestCase {
     }
 
     func testMirrorColumnsFitWatchWidthAtReadableFixedFont() {
-        XCTAssertGreaterThanOrEqual(WatchTerminalLayout.mirrorFontSize, 9.0)
+        XCTAssertEqual(WatchTerminalLayout.mirrorFontSize, 7.5)
         XCTAssertLessThan(WatchTerminalLayout.mirrorFooterFontSize, WatchTerminalLayout.mirrorFontSize)
         let font = WatchTerminalLayout.mirrorFontSize
         for width in [140.0, 156.0, 176.0, 182.0, 190.0] {
@@ -187,6 +187,52 @@ final class WatchTerminalTests: XCTestCase {
         XCTAssertEqual(WatchTerminalLayout.mirrorDisplayColumns(
             availableWidth: 0, fontSize: 5.5, terminalColumns: 172
         ), 1)
+    }
+
+    func testChromeIsImmersiveByDefaultAndTapRevealsBoth() {
+        var state = WatchTerminalChromeState()
+        XCTAssertFalse(state.showsHeader)
+        XCTAssertFalse(state.showsDock)
+        XCTAssertTrue(state.showsHints)
+        state.requested = true
+        XCTAssertTrue(state.showsHeader)
+        XCTAssertTrue(state.showsDock)
+        XCTAssertFalse(state.showsHints)
+    }
+
+    func testChromePinsOnlyTheRelevantControls() {
+        let palette = WatchTerminalChromeState(keyPaletteOpen: true)
+        XCTAssertTrue(palette.showsDock)
+        XCTAssertFalse(palette.showsHeader)
+        XCTAssertTrue(WatchTerminalChromeState(inputPending: true).showsDock)
+
+        let offline = WatchTerminalChromeState(statusNeedsAttention: true)
+        XCTAssertTrue(offline.showsHeader)
+        XCTAssertFalse(offline.showsDock)
+        XCTAssertTrue(WatchTerminalChromeState(speechPlaying: true).showsHeader)
+
+        let flash = WatchTerminalChromeState(headerFlash: true)
+        XCTAssertTrue(flash.showsHeader)
+        XCTAssertFalse(flash.showsDock, "Session switches reveal only the title")
+    }
+
+    func testChromeHidesInAlwaysOnUnlessVoiceOverAndVoiceOverAlwaysShows() {
+        let dimmed = WatchTerminalChromeState(
+            requested: true, keyPaletteOpen: true, statusNeedsAttention: true, luminanceReduced: true
+        )
+        XCTAssertFalse(dimmed.showsHeader)
+        XCTAssertFalse(dimmed.showsDock)
+        XCTAssertTrue(dimmed.showsHints)
+
+        let voiceOver = WatchTerminalChromeState(voiceOverEnabled: true, luminanceReduced: true)
+        XCTAssertTrue(voiceOver.showsHeader)
+        XCTAssertTrue(voiceOver.showsDock)
+    }
+
+    func testChromeTimingKeepsSubmitShorterThanIdleHide() {
+        XCTAssertLessThan(WatchTerminalChromeTiming.afterSubmitSeconds, WatchTerminalChromeTiming.autoHideSeconds)
+        XCTAssertLessThanOrEqual(WatchTerminalChromeTiming.sessionFlashSeconds, WatchTerminalChromeTiming.presentationSeconds)
+        XCTAssertGreaterThan(WatchTerminalChromeTiming.afterSubmitSeconds, 0)
     }
 
     func testSession10WideAnswerWrapsPastOntarioThroughItsLastWord() {

@@ -951,6 +951,12 @@ struct WatchTerminalView: View {
     let onPreviousPage: (() -> Void)?
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var chromeRequested = false
+    @State private var headerFlash = false
+    @State private var chromeHideTask: Task<Void, Never>?
+    @State private var headerFlashTask: Task<Void, Never>?
     @State private var showingKeyPalette = false
     @State private var keyboardDraft = ""
     @State private var crownPosition = 0.0
@@ -965,6 +971,24 @@ struct WatchTerminalView: View {
 
     private var backspaceIsEnabled: Bool {
         controller.terminalInputIsReady && !controller.isSending
+    }
+
+    private static let dockHeight = CGFloat(39)
+    private static let terminalBackground = Color(red: 0.008, green: 0.022, blue: 0.028)
+
+    private var chrome: WatchTerminalChromeState {
+        WatchTerminalChromeState(
+            requested: chromeRequested,
+            headerFlash: headerFlash,
+            keyPaletteOpen: showingKeyPalette,
+            inputPending: controller.controlLatched
+                || controller.isSending
+                || controller.pendingBackspaceCount > 0,
+            speechPlaying: controller.isSpeechPlaying,
+            statusNeedsAttention: controller.status != .live,
+            voiceOverEnabled: voiceOverEnabled,
+            luminanceReduced: isLuminanceReduced
+        )
     }
 
     init(
@@ -982,10 +1006,21 @@ struct WatchTerminalView: View {
     }
 
     var body: some View {
-        VStack(spacing: 2) {
+        let chrome = chrome
+        ZStack(alignment: .bottom) {
             terminal
+                // The dock pushes bottom-aligned output up instead of covering
+                // it, so the live editor stays visible while typing.
+                .padding(.bottom, chrome.showsDock ? Self.dockHeight + 2 : 0)
             inputDock
+                // Hidden, not removed: a keyboard presented by the Input field
+                // must never be torn down by auto-hide.
+                .opacity(chrome.showsDock ? 1 : 0)
+                .offset(y: chrome.showsDock || reduceMotion ? 0 : 14)
+                .allowsHitTesting(chrome.showsDock)
+                .accessibilityHidden(!chrome.showsDock)
         }
+        .animation(.easeInOut(duration: 0.2), value: chrome)
         .padding(.horizontal, 8)
         .padding(.top, 6)
         .padding(.bottom, 8)
@@ -1023,10 +1058,16 @@ struct WatchTerminalView: View {
         .onAppear {
             controller.setVisible(isActive)
             crownIsFocused = isActive
+            if isActive { showChrome(for: WatchTerminalChromeTiming.presentationSeconds) }
         }
         .onChange(of: isActive) { _, active in
             controller.setVisible(active)
             crownIsFocused = active
+            if active {
+                showChrome(for: WatchTerminalChromeTiming.presentationSeconds)
+            } else {
+                resetChrome()
+            }
         }
         .onChange(of: controller.selectedSlot) { _, _ in
             crownPosition = 0
@@ -1034,10 +1075,17 @@ struct WatchTerminalView: View {
             keyboardDraft = ""
             showingKeyPalette = false
             crownIsFocused = isActive
+            flashHeader()
+        }
+        .onChange(of: showingKeyPalette) { _, open in
+            // Closing the palette after the idle timer already lapsed leaves a
+            // normal idle window; a pending timer (e.g. after Enter) is kept.
+            if !open && isActive && !chromeRequested { showChrome() }
         }
         .onDisappear {
             crownIsFocused = false
             controller.setVisible(false)
+            resetChrome()
         }
         .alert(
             "Speech unavailable",
@@ -1052,10 +1100,63 @@ struct WatchTerminalView: View {
         }
     }
 
+    // MARK: Immersive chrome
+
+    private func showChrome(for seconds: Double = WatchTerminalChromeTiming.autoHideSeconds) {
+        chromeRequested = true
+        scheduleChromeHide(after: seconds)
+    }
+
+    private func scheduleChromeHide(after seconds: Double) {
+        chromeHideTask?.cancel()
+        chromeHideTask = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            // Pinned conditions (palette, pending input, offline, speech) keep
+            // their controls visible independently of this request.
+            chromeRequested = false
+            chromeHideTask = nil
+        }
+    }
+
+    private func toggleChrome() {
+        if showingKeyPalette {
+            showingKeyPalette = false
+            return
+        }
+        if chromeRequested {
+            chromeHideTask?.cancel()
+            chromeHideTask = nil
+            chromeRequested = false
+        } else {
+            showChrome()
+        }
+    }
+
+    private func flashHeader() {
+        headerFlashTask?.cancel()
+        headerFlash = true
+        headerFlashTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .seconds(WatchTerminalChromeTiming.sessionFlashSeconds))
+            } catch { return }
+            headerFlash = false
+            headerFlashTask = nil
+        }
+    }
+
+    private func resetChrome() {
+        chromeHideTask?.cancel()
+        chromeHideTask = nil
+        headerFlashTask?.cancel()
+        headerFlashTask = nil
+        chromeRequested = false
+        headerFlash = false
+    }
+
     private var terminal: some View {
         GeometryReader { geometry in
             ZStack(alignment: .topLeading) {
-                Color(red: 0.008, green: 0.022, blue: 0.028)
+                Self.terminalBackground
 
                 if let frame = controller.frame {
                     mirroredTerminal(frame: frame, geometry: geometry)
@@ -1063,10 +1164,24 @@ struct WatchTerminalView: View {
                     waitingTerminal
                 }
 
-                terminalStatusOverlay
+                if chrome.showsHints {
+                    terminalHints
+                        .transition(.opacity)
+                }
+                if chrome.showsHeader {
+                    terminalStatusOverlay
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .opacity.combined(with: .move(edge: .top))
+                        )
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
+            // A tap shows or hides the header and dock. Swipes need 24 pt of
+            // travel, so taps never page sessions or the dashboard.
+            .onTapGesture { toggleChrome() }
             .gesture(
                 DragGesture(minimumDistance: 24).onEnded { value in
                     let horizontal = value.translation.width
@@ -1093,7 +1208,11 @@ struct WatchTerminalView: View {
         frame: WatchTerminalFrame,
         geometry: GeometryProxy
     ) -> some View {
-        let headerHeight = CGFloat(39)
+        // Text uses the whole terminal; the header overlays the oldest rows
+        // when shown. Small insets keep the first and last rows clear of the
+        // hint strip and the display's rounded corners.
+        let topInset = CGFloat(6)
+        let bottomInset = CGFloat(3)
         let contentWidth = max(1, geometry.size.width - 10)
         // Fixed readable typography. Panes wider than the Watch reflow locally;
         // never resize the authoritative PTY or require horizontal panning.
@@ -1146,7 +1265,7 @@ struct WatchTerminalView: View {
             + footerLineHeight * CGFloat(footerStyles.count)
         let outputHeight = max(
             outputLineHeight,
-            geometry.size.height - headerHeight - editorHeight
+            geometry.size.height - topInset - bottomInset - editorHeight
         )
         let maximumVisualLines = max(1, Int(outputHeight / outputLineHeight))
         let maximumSourceRows = maximumVisualLines
@@ -1224,7 +1343,8 @@ struct WatchTerminalView: View {
             }
         }
         .padding(.horizontal, 5)
-        .padding(.top, headerHeight)
+        .padding(.top, topInset)
+        .padding(.bottom, bottomInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
         .accessibilityLabel("Mirrored Pi terminal")
@@ -1328,23 +1448,55 @@ struct WatchTerminalView: View {
         .padding(.top, 20)
     }
 
+    private var sessionIndicator: some View {
+        HStack(spacing: 3) {
+            ForEach(JARVISTerminalSlot.allCases, id: \.self) { slot in
+                if slot.hasLeadingIndicatorGap {
+                    Spacer().frame(width: 2)
+                }
+                Capsule()
+                    .fill(slot.lifecycle(in: pi).statusColor)
+                    .frame(width: slot == controller.selectedSlot ? 8 : 4, height: 2)
+                    .piSessionMotion(lifecycle: slot.lifecycle(in: pi), active: isActive, compact: true)
+            }
+        }
+    }
+
+    /// Shown while the header is hidden: the session strip, a status dot only
+    /// when the terminal is not live, and the Crown history offset.
+    private var terminalHints: some View {
+        HStack(spacing: 4) {
+            if controller.status != .live {
+                Circle()
+                    .fill(controller.status.color)
+                    .frame(width: 4, height: 4)
+            }
+            sessionIndicator
+            if scrollOffset > 0 {
+                Text("↑\(scrollOffset)")
+                    .font(.system(size: 7, weight: .bold, design: .monospaced))
+                    .foregroundStyle(WatchJarvisStyle.accent)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 1)
+        .background(
+            Self.terminalBackground.opacity(scrollOffset > 0 ? 0.92 : 0),
+            in: Capsule()
+        )
+        .padding(.top, 1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private var terminalStatusOverlay: some View {
         ZStack(alignment: .top) {
             VStack(spacing: 2) {
                 Text("JARVIS · \(controller.selectedSlot.displayName)")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
-                HStack(spacing: 3) {
-                    ForEach(JARVISTerminalSlot.allCases, id: \.self) { slot in
-                        if slot.hasLeadingIndicatorGap {
-                            Spacer().frame(width: 2)
-                        }
-                        Capsule()
-                            .fill(slot.lifecycle(in: pi).statusColor)
-                            .frame(width: slot == controller.selectedSlot ? 8 : 4, height: 2)
-                            .piSessionMotion(lifecycle: slot.lifecycle(in: pi), active: isActive, compact: true)
-                    }
-                }
+                sessionIndicator
             }
             .frame(maxWidth: .infinity, alignment: .center)
             .accessibilityElement(children: .ignore)
@@ -1367,6 +1519,7 @@ struct WatchTerminalView: View {
                 Spacer(minLength: 0)
                 Button {
                     controller.toggleSpeech()
+                    showChrome()
                     crownIsFocused = true
                 } label: {
                     Group {
@@ -1406,6 +1559,20 @@ struct WatchTerminalView: View {
             .padding(.horizontal, 7)
         }
         .padding(.top, 2)
+        // The header overlays terminal text, so fade it into the background.
+        .background(alignment: .top) {
+            LinearGradient(
+                stops: [
+                    .init(color: Self.terminalBackground.opacity(0.98), location: 0),
+                    .init(color: Self.terminalBackground.opacity(0.96), location: 0.78),
+                    .init(color: Self.terminalBackground.opacity(0), location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 52)
+            .allowsHitTesting(false)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -1435,6 +1602,7 @@ struct WatchTerminalView: View {
         HStack(spacing: 3) {
             Button {
                 showingKeyPalette.toggle()
+                showChrome()
             } label: {
                 dockLabel(symbol: showingKeyPalette ? "xmark" : "command", title: "Keys", emphasized: false)
             }
@@ -1454,6 +1622,8 @@ struct WatchTerminalView: View {
                     .onSubmit {
                         stageInput(keyboardDraft)
                         keyboardDraft = ""
+                        // Back from the keyboard: keep the dock up for Enter.
+                        showChrome()
                     }
                     .frame(maxWidth: .infinity, minHeight: 35, maxHeight: 35)
                     .opacity(0.01)
@@ -1470,6 +1640,7 @@ struct WatchTerminalView: View {
 
             Button {
                 controller.sendKey(WatchTerminalKeyBytes.slash)
+                showChrome()
             } label: {
                 Text("/")
                     .font(.system(size: 15, weight: .bold, design: .monospaced))
@@ -1484,6 +1655,7 @@ struct WatchTerminalView: View {
 
             Button {
                 controller.sendBackspace()
+                showChrome()
             } label: {
                 Image(systemName: "delete.backward.fill")
                     .font(.system(size: 12, weight: .bold))
@@ -1499,6 +1671,8 @@ struct WatchTerminalView: View {
             Button {
                 showingKeyPalette = false
                 controller.sendEnter()
+                // Hide soon after submitting so the response is readable.
+                scheduleChromeHide(after: WatchTerminalChromeTiming.afterSubmitSeconds)
             } label: {
                 Image(systemName: "return")
                     .font(.system(size: 13, weight: .bold))
@@ -1516,7 +1690,7 @@ struct WatchTerminalView: View {
             .accessibilityLabel("Enter current Pi input")
             .accessibilityHint("Sends one terminal Return byte to submit at the Pi cursor.")
         }
-        .frame(height: 39)
+        .frame(height: Self.dockHeight)
     }
 
     private func stageInput(_ input: String) {
@@ -1572,7 +1746,10 @@ struct WatchTerminalView: View {
         requiresLiveTerminal: Bool = true,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            action()
+            showChrome()
+        } label: {
             Text(title)
                 .font(.system(size: title.count > 2 ? 9 : 12, weight: .bold, design: .monospaced))
                 .frame(maxWidth: .infinity, minHeight: 28)

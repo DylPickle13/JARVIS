@@ -2,6 +2,17 @@
 
 **Native clients for a Mac-hosted AI workspace and connected-device controls.**
 
+## Immersive Watch terminal — build 274 installed on both devices
+
+**274 installed once and launched once on iPhone and Watch, independently
+version/process verified at 21:49 EST, December 12, 2026.** Watch terminal text is
+**7.5 pt** and fills the display: the header and input dock are hidden by default,
+a tap toggles them, and they auto-hide after 4 s (1.5 s after Enter). A session strip,
+a not-live status dot and the Crown history offset remain as hints. See
+[watch terminal wrapping](docs/watch-terminal-wrapping.md#immersive-terminal-and-75-pt-text--build-274)
+and [operations](docs/operations.md#immersive-watch-terminal--build-274-installed-on-both-devices).
+Exact signed **273** is retained for rollback.
+
 ## Larger Watch terminal font — build 273 installed on both devices
 
 **273 installed once and launched once on iPhone and Watch, independently
