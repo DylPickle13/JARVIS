@@ -927,7 +927,14 @@ installation remain separate operations; the app installer restarts no services.
 ## Current recovery retention and cleanup
 
 Current signed recovery archives are **274** (installed and independently verified on
-both devices) and **273** (exact immediate signed rollback); **272** is also retained. After the build-273 commit
+both devices) and **273** (exact immediate signed rollback). After the build-274 commit
+[`07bce80`](https://github.com/DylPickle13/JARVIS/commit/07bce80), owner-requested cleanup at
+**21:51 EST, December 12, 2026** pruned the superseded **272** signed archive, keeping its
+metadata and `primary-archive-pruned.json`, plus the regenerable 274 build caches:
+**3.15 GiB allocated**. **6,222 retained evidence files** and both 274/273 seals and
+signatures passed before/after; all 20 protected service records and Pi panes were
+unchanged. Receipt: `owner-commit-cleanup-20261213T025127Z/cleanup.json` in the 274
+artifact. The earlier 273-era cleanup is recorded below. After the build-273 commit
 [`1a3191d`](https://github.com/DylPickle13/JARVIS/commit/1a3191d) was pushed, the owner
 requested removal of stale rollbacks and backups. At **21:20 EST, December 12, 2026**,
 the superseded signed archives **270** and **271** and the regenerable 272/273 build
