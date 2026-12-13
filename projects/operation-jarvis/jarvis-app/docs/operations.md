@@ -1,5 +1,34 @@
 # Native app build and operations
 
+## Larger Watch terminal font — build 273 installed on both devices
+
+Owner request **“make the terminal font bigger and more readable … only the terminal
+text”**, plan approved with **“That sounds good proceed”** and installation with **“go”**.
+Build **273** is installed build-272 app inputs plus four source files and the version
+bump: `WatchTerminal.swift`, `WatchTerminalTests.swift`, `WatchTerminalView.swift`,
+`project.yml` and `project.pbxproj` (frozen from `aec399d` plus `build273.patch`). See
+[the change](watch-terminal-wrapping.md#readable-fixed-font--build-273).
+
+Frozen validation passed **220 native tests, 391 shared cases (3 expected skips),
+46 terminal tests, 196 artwork assertions, the watchOS simulator build and the signed
+Release archive**. All four bundles carry build 273 and team `5GB5BU49Q8`, pass strict
+`codesign` verification, have entitlements identical to 272, and are sealed in
+`payload-manifest.json`/`payload-seal.txt`. The dependency lock is unchanged.
+
+The first installer attempt stopped at the read-only Watch identity gate with zero
+device writes: the Watch developer tunnel was idle (`tunnelState: disconnected`).
+With fresh owner approval, `install-release-retry1.py` added only a read-only
+app-inventory warm-up before each unchanged identity gate. It passed both-device
+preflight (iPhone wired, Watch local network, both at 272), then installed and launched
+**273 once per device**, independently version/process verified at **21:17 EST,
+December 12, 2026**. All 20 protected service records were unchanged, existing Pi
+panes were preserved, and no service restart or terminal input occurred. Exact signed
+**272** remains rollback. Physical acceptance remains owner review.
+
+Private artifact: `20261213T020638Z-build273-watch-terminal-font`
+(`deployment-retry1/result.json`, `DEPLOYED.txt`; the stopped first attempt is
+retained in `deployment/` with `SUPERSEDED.json`).
+
 ## Neural Core Connectome — build 272 installed on both devices
 
 Owner request **“please install it on both now … and remove the voiceover”**,

@@ -95,6 +95,35 @@ WatchTerminal tests pass, and a watchOS simulator render now shows one solid blo
 Build 271 was installed on both devices; see
 [operations](operations.md#watch-terminal-box-rendering--build-271-installed-on-both-devices).
 
+## Readable fixed font — build 273
+
+**Symptom.** Watch terminal text was too small to read comfortably.
+
+**Diagnosis.** `WatchTerminalLayout.mirrorFontSize` fitted the PTY width into the
+Watch and clamped to 5.5–8 pt. On a Series 11 46 mm (~182 pt of text width) even
+the narrowest live pane (60 columns) needed 4.97 pt, so every session rendered at
+the 5.5 pt floor; 8 pt was reachable only for panes of ≤37 columns.
+
+**Change.**
+
+- `WatchTerminalLayout.mirrorFontSize` is a fixed **9 pt** for output and the live Pi
+  editor; wide panes reflow locally (~33 cells) through the existing wrapper. The PTY
+  is never resized.
+- `WatchTerminalFrame.liveEditorFooterRange` exposes Pi's status rows beneath the
+  editor's lower divider; they render at `mirrorFooterFontSize` (**5.5 pt**) to
+  preserve output rows.
+- Non-bold spans use **medium** weight for OLED legibility; bold stays bold.
+- Span backgrounds now fill the full row height and row heights are pixel-aligned.
+  At 9 pt the glyph box (~10.8 pt) no longer covered the 11.16 pt row, so stacked box
+  rows showed irregular 1 px seams.
+- Header, status overlay, input dock, key palette and the waiting message are unchanged.
+
+**Verification.** Layout tests were updated for the fixed font (wide panes reflow,
+fitting panes keep exact columns, footer range for both editor fixtures). A Series 11
+46 mm simulator, read-only against live terminald, rendered sessions 1, 4 and 10 with
+seam-free boxes. Build 273 was installed on both devices; see
+[operations](operations.md#larger-watch-terminal-font--build-273-installed-on-both-devices).
+
 ## Physical acceptance (installed build 249)
 
 1. Open Session 10 with its existing wide pane. Confirm the complete final answer

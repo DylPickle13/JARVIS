@@ -2,6 +2,18 @@
 
 **Native clients for a Mac-hosted AI workspace and connected-device controls.**
 
+## Larger Watch terminal font — build 273 installed on both devices
+
+**273 installed once and launched once on iPhone and Watch, independently
+version/process verified at 21:17 EST, December 12, 2026.** Watch terminal output
+and the live Pi editor now render at a fixed **9 pt medium** monospaced size instead
+of fitting the PTY width (every real pane, 60–184 columns, was pinned to the
+5.5 pt floor). Wide panes reflow locally to ~33 cells; Pi's footer status rows stay
+at 5.5 pt. Only terminal text changed; header, dock and key palette are untouched.
+See [watch terminal wrapping](docs/watch-terminal-wrapping.md#readable-fixed-font--build-273)
+and [operations](docs/operations.md#larger-watch-terminal-font--build-273-installed-on-both-devices).
+Exact signed **272** is retained for rollback.
+
 ## Watch terminal box rendering — build 271 installed on both devices
 
 **271 installed once and launched once on iPhone and Watch, independently

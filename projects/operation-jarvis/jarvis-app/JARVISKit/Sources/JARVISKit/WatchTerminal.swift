@@ -1081,6 +1081,17 @@ public struct WatchTerminalFrame: Codable, Equatable, Sendable {
     /// block stays unwrapped in a clipped, cursor-following viewport; output
     /// above it can wrap locally without resizing the authoritative PTY.
     public var liveEditorRange: Range<Int>? {
+        liveEditorBounds.map { $0.upper..<$0.tailEnd }
+    }
+
+    /// Status rows Pi appends beneath the editor's lower divider (directory,
+    /// tokens, model). The Watch renders these at a smaller size than the
+    /// editor itself so they do not crowd out output.
+    public var liveEditorFooterRange: Range<Int>? {
+        liveEditorBounds.map { ($0.lower + 1)..<max($0.lower + 1, $0.tailEnd) }
+    }
+
+    private var liveEditorBounds: (upper: Int, lower: Int, tailEnd: Int)? {
         guard !lines.isEmpty else { return nil }
         let screenEnd = min(lines.count, screenStart + max(0, rows))
         let cursor = liveCursorLineIndex
@@ -1101,7 +1112,7 @@ public struct WatchTerminalFrame: Codable, Equatable, Sendable {
         let tailEnd = (lower..<screenEnd).last {
             !lines[$0].trimmingCharacters(in: .whitespaces).isEmpty
         }.map { $0 + 1 } ?? (lower + 1)
-        return upper..<tailEnd
+        return (upper, lower, tailEnd)
     }
 
     public var liveOutputEndIndex: Int {
@@ -1538,8 +1549,12 @@ public enum WatchTerminalANSIParser {
 public enum WatchTerminalLayout {
     public static let readableFontSize = 11.0
     public static let rawFontSize = 9.0
-    public static let minimumMirrorFontSize = 5.5
-    public static let maximumMirrorFontSize = 8.0
+    /// Fixed Watch mirror size for terminal output and the live Pi editor.
+    /// Panes wider than the Watch reflow locally instead of shrinking glyphs;
+    /// the authoritative PTY is never resized.
+    public static let mirrorFontSize = 9.0
+    /// Pi status rows beneath the editor stay compact to preserve output rows.
+    public static let mirrorFooterFontSize = 5.5
     public static let promptFontSize = 10.5
     public static let monospacedCharacterWidthRatio = 0.61
     public static let lineHeightRatio = 1.24
@@ -1567,15 +1582,9 @@ public enum WatchTerminalLayout {
         return min(maximumReadableColumns, max(minimumReadableColumns, fitted))
     }
 
-    public static func mirrorFontSize(availableWidth: Double, terminalColumns: Int) -> Double {
-        guard availableWidth > 0, terminalColumns > 0 else { return minimumMirrorFontSize }
-        let fitted = availableWidth / Double(terminalColumns) / monospacedCharacterWidthRatio
-        return min(maximumMirrorFontSize, max(minimumMirrorFontSize, fitted))
-    }
-
-    /// The font floor can prevent a wide desktop pane from fitting on Watch.
-    /// Wrap at the number of cells that actually fit, not the PTY's width. For
-    /// narrow panes this preserves the original FIT layout and typography.
+    /// A desktop-width pane does not fit on Watch at a readable size. Wrap at
+    /// the number of cells that actually fit, not the PTY's width. Panes that
+    /// already fit keep their exact columns.
     public static func mirrorDisplayColumns(
         availableWidth: Double,
         fontSize: Double,

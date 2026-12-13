@@ -950,6 +950,7 @@ struct WatchTerminalView: View {
     let onAdvancePage: (() -> Void)?
     let onPreviousPage: (() -> Void)?
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+    @Environment(\.displayScale) private var displayScale
     @State private var showingKeyPalette = false
     @State private var keyboardDraft = ""
     @State private var crownPosition = 0.0
@@ -1094,18 +1095,12 @@ struct WatchTerminalView: View {
     ) -> some View {
         let headerHeight = CGFloat(39)
         let contentWidth = max(1, geometry.size.width - 10)
-        // Preserve FIT typography, but a desktop-width pane may hit the font
-        // floor before all its columns fit. Reflow output locally in that case;
+        // Fixed readable typography. Panes wider than the Watch reflow locally;
         // never resize the authoritative PTY or require horizontal panning.
-        let outputFontSize = CGFloat(
-            WatchTerminalLayout.mirrorFontSize(
-                availableWidth: Double(contentWidth),
-                terminalColumns: frame.columns
-            )
-        )
-        let outputLineHeight = CGFloat(
+        let outputFontSize = CGFloat(WatchTerminalLayout.mirrorFontSize)
+        let outputLineHeight = pixelAligned(CGFloat(
             WatchTerminalLayout.lineHeight(fontSize: Double(outputFontSize))
-        )
+        ))
         let outputColumns = WatchTerminalLayout.mirrorDisplayColumns(
             availableWidth: Double(contentWidth),
             fontSize: Double(outputFontSize),
@@ -1114,9 +1109,24 @@ struct WatchTerminalView: View {
 
         let allLocalStyles = controller.parsedANSILines(frame.ansiLines)
         let editorRange = frame.liveEditorRange
+        let footerRange = frame.liveEditorFooterRange
         let editorFontSize = outputFontSize
         let editorLineHeight = outputLineHeight
-        let editorStyles: [[WatchTerminalANSISpan]] = editorRange.map { range in
+        // Pi's status rows (directory, tokens, model) stay compact so the
+        // larger editor and output text keep as many rows as possible.
+        let footerFontSize = CGFloat(WatchTerminalLayout.mirrorFooterFontSize)
+        let footerLineHeight = pixelAligned(CGFloat(
+            WatchTerminalLayout.lineHeight(fontSize: Double(footerFontSize))
+        ))
+        let footerColumns = WatchTerminalLayout.mirrorDisplayColumns(
+            availableWidth: Double(contentWidth),
+            fontSize: Double(footerFontSize),
+            terminalColumns: frame.columns
+        )
+        let editorBodyRange: Range<Int>? = editorRange.map { range in
+            range.lowerBound..<min(range.upperBound, footerRange?.lowerBound ?? range.upperBound)
+        }
+        let editorStyles: [[WatchTerminalANSISpan]] = editorBodyRange.map { range in
             let cursorLine = frame.liveCursorLineIndex - range.lowerBound
             let cursorStart = max(0, frame.cursorColumn - outputColumns + 4)
             return Array(allLocalStyles[range]).enumerated().map { index, spans in
@@ -1127,7 +1137,13 @@ struct WatchTerminalView: View {
                 )
             }
         } ?? []
+        let footerStyles: [[WatchTerminalANSISpan]] = footerRange.map { range in
+            Array(allLocalStyles[range]).map { spans in
+                WatchTerminalANSIParser.viewport(line: spans, start: 0, columns: footerColumns)
+            }
+        } ?? []
         let editorHeight = editorLineHeight * CGFloat(editorStyles.count)
+            + footerLineHeight * CGFloat(footerStyles.count)
         let outputHeight = max(
             outputLineHeight,
             geometry.size.height - headerHeight - editorHeight
@@ -1194,6 +1210,14 @@ struct WatchTerminalView: View {
                             width: contentWidth
                         )
                     }
+                    ForEach(Array(footerStyles.enumerated()), id: \.offset) { _, spans in
+                        terminalLine(
+                            spans,
+                            fontSize: footerFontSize,
+                            lineHeight: footerLineHeight,
+                            width: contentWidth
+                        )
+                    }
                 }
                 .frame(width: contentWidth, height: editorHeight, alignment: .topLeading)
                 .clipped()
@@ -1219,6 +1243,13 @@ struct WatchTerminalView: View {
             let synchronizedPosition = WatchTerminalCrownHistory.crownPosition(scrollOffset: safeOffset)
             if crownPosition != synchronizedPosition { crownPosition = synchronizedPosition }
         }
+    }
+
+    /// Whole-pixel row heights keep every terminal row the same height and let
+    /// adjacent background-coloured rows (Pi boxes) meet without hairline seams.
+    private func pixelAligned(_ value: CGFloat) -> CGFloat {
+        let scale = max(1, displayScale)
+        return max(1 / scale, (value * scale).rounded() / scale)
     }
 
     private func terminalLine(
@@ -1249,7 +1280,8 @@ struct WatchTerminalView: View {
         var text = Text(verbatim: visibleText)
             .font(.system(
                 size: fontSize,
-                weight: span.style.bold ? .bold : .regular,
+                // Medium is noticeably crisper than regular on the small OLED.
+                weight: span.style.bold ? .bold : .medium,
                 design: .monospaced
             ))
         if span.style.italic { text = text.italic() }
@@ -1257,8 +1289,11 @@ struct WatchTerminalView: View {
         if span.style.strikethrough { text = text.strikethrough() }
         return text
             .foregroundStyle(foreground.opacity(span.style.dim ? 0.82 : 1))
-            .background(background)
             .fixedSize(horizontal: true, vertical: false)
+            // Fill the whole row height, not just the glyph box, so stacked
+            // box rows render as one solid block at larger font sizes.
+            .frame(maxHeight: .infinity)
+            .background(background)
     }
 
     private func terminalForegroundColor(_ color: WatchTerminalANSIColor, defaultColor: Color) -> Color {

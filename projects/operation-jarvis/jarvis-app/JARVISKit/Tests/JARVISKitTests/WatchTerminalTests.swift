@@ -162,12 +162,12 @@ final class WatchTerminalTests: XCTestCase {
         XCTAssertTrue(wrapped.flatMap { $0 }.allSatisfy { $0.style == parsed[0][0].style })
     }
 
-    func testMirrorColumnsFitWatchWidthWhenDesktopPaneHitsFontFloor() {
-        for width in [140.0, 156.0, 176.0, 190.0] {
-            for terminalColumns in [48, 80, 132, 172, 200] {
-                let font = WatchTerminalLayout.mirrorFontSize(
-                    availableWidth: width, terminalColumns: terminalColumns
-                )
+    func testMirrorColumnsFitWatchWidthAtReadableFixedFont() {
+        XCTAssertGreaterThanOrEqual(WatchTerminalLayout.mirrorFontSize, 9.0)
+        XCTAssertLessThan(WatchTerminalLayout.mirrorFooterFontSize, WatchTerminalLayout.mirrorFontSize)
+        let font = WatchTerminalLayout.mirrorFontSize
+        for width in [140.0, 156.0, 176.0, 182.0, 190.0] {
+            for terminalColumns in [24, 48, 80, 132, 172, 200] {
                 let columns = WatchTerminalLayout.mirrorDisplayColumns(
                     availableWidth: width, fontSize: font, terminalColumns: terminalColumns
                 )
@@ -176,12 +176,11 @@ final class WatchTerminalTests: XCTestCase {
                     Double(columns) * font * WatchTerminalLayout.monospacedCharacterWidthRatio,
                     width + 1e-9
                 )
-                if terminalColumns == 48, width >= 176 {
-                    XCTAssertEqual(columns, 48, "Already-fitting panes must not change")
+                if terminalColumns == 24 {
+                    XCTAssertEqual(columns, 24, "Already-fitting panes must not change")
                 }
-                if terminalColumns == 172 {
-                    XCTAssertEqual(font, WatchTerminalLayout.minimumMirrorFontSize)
-                    XCTAssertLessThan(columns, 172)
+                if terminalColumns >= 48 {
+                    XCTAssertLessThan(columns, terminalColumns, "Wide panes reflow locally")
                 }
             }
         }
@@ -193,7 +192,7 @@ final class WatchTerminalTests: XCTestCase {
     func testSession10WideAnswerWrapsPastOntarioThroughItsLastWord() {
         let answer = " For the Mandarin Restaurant lunch buffet in Ontario, it's CAD $27.99 Monday through Friday, "
             + "and CAD $32.99 on weekends and holidays, before beverages, tax, and tip."
-        let font = WatchTerminalLayout.mirrorFontSize(availableWidth: 176, terminalColumns: 172)
+        let font = WatchTerminalLayout.mirrorFontSize
         let columns = WatchTerminalLayout.mirrorDisplayColumns(
             availableWidth: 176, fontSize: font, terminalColumns: 172
         )
@@ -212,7 +211,7 @@ final class WatchTerminalTests: XCTestCase {
         let width = 176.0
         let columns = WatchTerminalLayout.mirrorDisplayColumns(
             availableWidth: width,
-            fontSize: WatchTerminalLayout.mirrorFontSize(availableWidth: width, terminalColumns: 172),
+            fontSize: WatchTerminalLayout.mirrorFontSize,
             terminalColumns: 172
         )
         let output = (0..<24).map { row in
@@ -265,6 +264,7 @@ final class WatchTerminalTests: XCTestCase {
         )
 
         XCTAssertEqual(frame.liveEditorRange, 3..<8)
+        XCTAssertEqual(frame.liveEditorFooterRange, 6..<8)
         XCTAssertEqual(frame.liveOutputEndIndex, 3)
         XCTAssertEqual(frame.capturedAbsoluteStart, 0)
         XCTAssertEqual(frame.absoluteOutputEnd, 3)
@@ -283,6 +283,7 @@ final class WatchTerminalTests: XCTestCase {
             lines: lines, ansiLines: lines
         )
         XCTAssertEqual(frame.liveEditorRange, 1..<7)
+        XCTAssertEqual(frame.liveEditorFooterRange, 4..<7)
         XCTAssertEqual(frame.liveOutputEndIndex, 1)
     }
 
