@@ -905,9 +905,19 @@ files** (sources, manifests/seals, logs, test results, deployment receipts) pass
 before/after hash verification, and both 272/273 payload seals and all eight bundle
 signatures passed before and after. A leftover `JARVIS Build 208 Validation` simulator
 and session scratch files were also removed. All 20 protected service records and
-existing Pi panes were unchanged. `private-rollbacks/`, `candidates/`, the superseded
-271 attempt's evidence and unrelated JARVIS backups were not pruned. Receipt:
+existing Pi panes were unchanged. Receipt:
 `owner-commit-cleanup-20261213T022031Z/cleanup.json` in the 273 artifact.
+
+On follow-up owner approval (**“you can remove those too”**) the September
+`signing-renewal/private-rollbacks/` (builds 148–157 LaunchAgent plist backups) and
+`signing-renewal/candidates/` (builds 148–153 candidate records) were removed, along
+with the private `ip-change-backup-20261124T000516` and
+`cast-speakers-update-20261210T020739Z` configuration backups: **76 files, 19.91 MiB**.
+Only names and sizes are recorded (`cleanup-backups.json` beside the receipt above);
+credential-bearing contents were not copied. `room-session10-cutover` was kept because
+the live `room-audio-session10` LaunchAgent logs there and it retains conversation
+history. Departure-greeting recovery state and the superseded 271 attempt's evidence
+were also kept. All 20 protected service records and existing Pi panes were unchanged.
 Earlier cleanup follows; its retention statements describe the state at that time.
 
 Owner-approved cleanup after build 247 removed **five obsolete secondary rollback
