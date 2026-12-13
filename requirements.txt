@@ -1,4 +1,5 @@
-# Direct Python dependencies for the root local Pi/room-audio runtime.
+# Direct Python dependencies for the root .venv: Pi RPC, room-audio server,
+# scheduler, and scheduled scrapers (apple-refurb-scraper, gear-hunter).
 # Transitive dependencies are resolved by pip; this is not a pip-freeze lock.
 
 beautifulsoup4==4.14.3

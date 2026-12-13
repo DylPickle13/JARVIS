@@ -1,12 +1,9 @@
 /.venv
 /.vscode
 **/__pycache__/
-/memory
 /.pi/attachments/
-# Keep the legacy location private for Pi sessions awaiting reload.
+# Former attachment location; kept ignored defensively (see .pi/docs/PI_EXTENSIONS.md).
 /attachments/
-/generated_audio/
-/logs/
 /projects/*
 !/projects/apple-foundation-models/
 !/projects/jarvis-backup/
@@ -27,27 +24,14 @@
 /.pi/npm/
 /.pi/APPEND_SYSTEM.md
 /.pi/runtime/
-/.pi/logs/
-/.pi/packages/*/.git/
-/.pi/packages/*/node_modules/
 .pi/extensions/*/node_modules/
-/.pi/packages/*/package-lock.json
-/.pi/packages/*/.github/
-/.pi/packages/*/benchmarks/
-/.pi/packages/*/notes/
-/.pi/packages/*/tmp/
 /.pi/memory/*.sqlite*
-/.pi/scheduled-sessions/
-/.pi/location/
 .env
 .env.*
 !.env.example
 *.p8
 AuthKey_*
-download.html
 .DS_Store
 
 /.pi/ssh-hosts.json
 .pi/settings.json
-
-/.pi/history-rewrite-old-head.txt

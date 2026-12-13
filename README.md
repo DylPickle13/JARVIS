@@ -4,7 +4,7 @@
 
 I built JARVIS to keep a Mac-hosted AI workspace within reach from my iPhone, Apple Watch, or a room microphone and speaker. It connects persistent terminal sessions to browser tools, scheduled jobs, and household devices.
 
-It runs on the [Pi coding agent](https://github.com/earendil-works/pi-coding-agent), which handles the agent loop and model interaction. My work is in the custom tools, backend services, and native apps that connect it all.
+It runs on the [Pi coding agent](https://github.com/earendil-works/pi/tree/main/packages/coding-agent), which handles the agent loop and model interaction. My work is in the custom tools, backend services, and native apps that connect it all.
 
 [Explore the architecture](#architecture-at-a-glance) · [Directory layout](#directory-layout) · [Documentation](#documentation) · [Native apps](projects/operation-jarvis/jarvis-app/README.md) · [Setup and operation](projects/operation-jarvis/docs/runtime-guide.md)
 
@@ -62,6 +62,7 @@ JARVIS/
 │   ├── scripts/         # launchers, attachment helpers, and verification utilities
 │   ├── tests/           # extension regression tests
 │   ├── docs/            # Pi integration, setup, and rebuild documentation
+│   ├── git-hooks/       # opt-in pre-commit smoke test (core.hooksPath)
 │   ├── attachments/     # private Pi attachment copies; ignored by Git
 │   ├── memory/          # durable-memory backend and private local database
 │   └── runtime/         # private generated state, sockets, caches, and logs
@@ -112,7 +113,7 @@ Start with the workspace guides for Pi tooling, or the runtime guides for JARVIS
 
 ## Setup and limitations
 
-This is my personal setup, not a one-click installer. To run it, you need a Mac host, the Pi coding agent, and credentials for whichever integrations you choose. The Apple apps need Xcode and appropriate signing; room audio also needs a Raspberry Pi. The guides cover each component separately.
+This is my personal setup, not a one-click installer. To run it, you need a Mac host, the Pi coding agent, and credentials for whichever integrations you choose. The Apple apps need Xcode and appropriate signing; room audio uses a Mac-connected USB speakerphone or a supported network camera (no Raspberry Pi required). The guides cover each component separately.
 
 ## Running it safely
 

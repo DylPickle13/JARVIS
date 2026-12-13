@@ -10,6 +10,12 @@ import pi_room_audio_client as client
 import room_audio_coreaudio as core
 import macos_room_audio_service as service
 
+try:
+    import scipy.signal  # noqa: F401  # listener-venv dependency for convert_pcm
+    HAVE_SCIPY = True
+except ImportError:
+    HAVE_SCIPY = False
+
 
 def fake_audio():
     sd = MagicMock()
@@ -50,6 +56,7 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError): core.resolve_device(sd, 'PowerConf', 'input')
 
 
+@unittest.skipUnless(HAVE_SCIPY, 'convert_pcm runs in the macOS listener venv (requirements-macos.txt); run there for coverage')
 class ConversionTests(unittest.TestCase):
     def test_mono_tts_resamples_to_stereo_48k(self):
         import numpy as np

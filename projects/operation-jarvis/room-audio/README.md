@@ -182,6 +182,15 @@ Offline regression suite from the repository root:
 .venv/bin/python -m unittest discover -s projects/operation-jarvis/room-audio -p 'test_*.py'
 ```
 
+The root `.venv` serves only the room-audio server, so the Core Audio
+`ConversionTests` (which need SciPy) are skipped there. Run them with the
+listener environment that actually executes `room_audio_coreaudio.py`:
+
+```sh
+cd projects/operation-jarvis/room-audio
+"$HOME/Library/Application Support/JARVIS/room-audio-mac/.venv/bin/python" -m unittest test_room_audio_coreaudio
+```
+
 For endpoint health, deployment, and rollback, use the endpoint guides above.
 Do not reinstall the retired Pi listener as a remedy for a Mac endpoint failure.
 Pi-only provisioning/supervision scripts and setup guides have been deleted;
