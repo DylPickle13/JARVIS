@@ -24,6 +24,7 @@ This directory connects JARVIS to household plugs, air purifiers, speakers, secu
 projects/operation-jarvis/
 ├── air-purifier/               # VeSync adapter
 ├── keyboard/                   # AK820/Razer controls, Karabiner bridge, mappings
+├── jarvis_shared/              # shared .env/logging helpers and persistent Pi RPC client
 ├── jarvisd/                    # shared control backend, API, tests, LaunchAgents
 ├── jarvis-app/                 # iPhone, Watch, widgets, JARVISKit, terminald
 ├── pi-desk/                    # Mac terminal workspace for Pi sessions, backups, tests
@@ -38,7 +39,7 @@ projects/operation-jarvis/
 └── jarvis-cli                  # stable executable wrapper
 ```
 
-The shared Pi RPC code is at [`../../pi_rpc.py`](../../pi_rpc.py). The scheduler backend is at [`jarvisd/jarvisd_core/scheduler/`](jarvisd/jarvisd_core/scheduler/); Pi exposes only thin adapters.
+The shared Pi RPC client and `.env` helpers are in [`jarvis_shared/`](jarvis_shared/). The scheduler backend is at [`jarvisd/jarvisd_core/scheduler/`](jarvisd/jarvisd_core/scheduler/); Pi exposes only thin adapters.
 
 ## Safe status checks
 
@@ -132,7 +133,7 @@ cd /path/to/JARVIS
 
 ## Room audio
 
-The [Mac room-audio server](room-audio/room_audio_server.py) uses the [voice pipeline](voice/voice_pipeline.py), [Apple ASR helper](voice/apple_asr/), and root `pi_rpc.py`. Mac USB PowerConf and camera clients handle capture, voice activity detection (VAD), wake detection, playback, and exact busy-only `stop` interruption. Raspberry Pi hardware is no longer required; see the [room-audio guide](room-audio/README.md).
+The [Mac room-audio server](room-audio/room_audio_server.py) uses the [voice pipeline](voice/voice_pipeline.py), [Apple ASR helper](voice/apple_asr/), and [`jarvis_shared/pi_rpc.py`](jarvis_shared/pi_rpc.py). Mac USB PowerConf and camera clients handle capture, voice activity detection (VAD), wake detection, playback, and exact busy-only `stop` interruption. Raspberry Pi hardware is no longer required; see the [room-audio guide](room-audio/README.md).
 
 Keep room-service work separate from the protected mobile tmux sessions. Announce and obtain approval for a restart, then check `GET /health` before continuing.
 

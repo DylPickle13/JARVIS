@@ -33,7 +33,8 @@ Check the script's scope before running it against a live environment. For isola
 
 | Component | Location |
 |---|---|
-| Pi CLI/RPC process management and persistent sessions | [`pi_rpc.py`](../../../pi_rpc.py) |
+| Pi CLI/RPC process management and persistent sessions | [`jarvis_shared/pi_rpc.py`](../jarvis_shared/pi_rpc.py) |
+| Shared `.env` parsing, typed env getters, and logging | [`jarvis_shared/env.py`](../jarvis_shared/env.py) |
 | Tools, lazy schemas, attachments, and integrations | [`.pi/extensions/`](../../../.pi/extensions/) |
 | Explicit durable memory | [`.pi/memory/`](../../../.pi/memory/) |
 | Private scheduler and retained results | [`jarvisd/jarvisd_core/scheduler/`](../jarvisd/jarvisd_core/scheduler/) |
@@ -75,7 +76,7 @@ The verifier regenerates the Xcode project and writes build artifacts. See [oper
 
 ## Room audio
 
-The Mac service uses [Pi RPC](../../../pi_rpc.py), the [voice pipeline](../voice/voice_pipeline.py), [ASR backends](../voice/asr_backends.py), and the [room bridge](../room-audio/room_audio_server.py). Active endpoints use Mac USB PowerConf and camera audio. Pi-only installation/supervision scripts are retired; the historical `pi_room_audio_client.py` name and legacy ALSA transport remain for shared-client compatibility.
+The Mac service uses [Pi RPC](../jarvis_shared/pi_rpc.py), the [voice pipeline](../voice/voice_pipeline.py), [ASR backends](../voice/asr_backends.py), and the [room bridge](../room-audio/room_audio_server.py). Active endpoints use Mac USB PowerConf and camera audio. Pi-only installation/supervision scripts are retired; the historical `pi_room_audio_client.py` name and legacy ALSA transport remain for shared-client compatibility.
 
 Read-only health on a configured Mac host:
 

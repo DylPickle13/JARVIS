@@ -76,7 +76,8 @@ python3 -m py_compile \
   ../jarvis.py \
   ../room-audio/room_audio_server.py \
   ../voice/voice_pipeline.py \
-  ../../../pi_rpc.py \
+  ../jarvis_shared/env.py \
+  ../jarvis_shared/pi_rpc.py \
   ../jarvisd/jarvisd_core/scheduler/runner.py \
   ../jarvisd/jarvisd_core/scheduler/apns_provider.py
 

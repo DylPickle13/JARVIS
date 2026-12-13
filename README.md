@@ -67,8 +67,6 @@ JARVIS/
 │   ├── memory/          # durable-memory backend and private local database
 │   └── runtime/         # private generated state, sockets, caches, and logs
 ├── projects/            # applications, integrations, and local personal work
-├── config.py            # shared environment parsing and logging
-├── pi_rpc.py            # shared Pi RPC client for local services
 ├── requirements.txt     # dependencies for the root Python runtime
 ├── .env.example         # tracked shared-configuration template
 ├── .env                 # private local configuration; ignored by Git
@@ -77,7 +75,7 @@ JARVIS/
 
 **Why `.pi/` is outside `projects/`:** Pi launched from `JARVIS/` discovers its project configuration and extensions here. This directory is separate from the default user-level `~/.pi/agent/`, which holds Pi's installed runtime, user configuration, and sessions.
 
-**Why Python files live at the root:** `config.py` and `pi_rpc.py` provide shared support rather than belonging to one standalone project. The root environment serves that shared runtime; components may also have their own dependency files and environments.
+**Shared Python code:** `.env` parsing, logging, and the persistent Pi RPC client live in [`projects/operation-jarvis/jarvis_shared/`](projects/operation-jarvis/jarvis_shared/), imported as `from jarvis_shared import env, pi_rpc`. The root `.env` and `.venv` stay at the root because several services share them; components may also have their own dependency files and environments.
 
 **Source versus local state:** `.pi/` contains both tracked source and ignored private/generated data. Only selected projects are tracked; private and local-only work is deliberately excluded. See [`.gitignore`](.gitignore) for the actual Git policy, which is separate from backup coverage.
 
@@ -85,7 +83,7 @@ JARVIS/
 
 | Area | Start here | Supporting tests |
 |---|---|---|
-| Persistent sessions and voice | [`pi_rpc.py`](pi_rpc.py), [voice pipeline](projects/operation-jarvis/voice/voice_pipeline.py) | [RPC tests](projects/operation-jarvis/voice/test_pi_rpc.py), [voice tests](projects/operation-jarvis/voice/test_voice_pipeline.py) |
+| Persistent sessions and voice | [`pi_rpc.py`](projects/operation-jarvis/jarvis_shared/pi_rpc.py), [voice pipeline](projects/operation-jarvis/voice/voice_pipeline.py) | [RPC tests](projects/operation-jarvis/jarvis_shared/test_pi_rpc.py), [voice tests](projects/operation-jarvis/voice/test_voice_pipeline.py) |
 | Tool loading, memory, browser | [lazy tools](.pi/extensions/99-lazy-tools.ts), [memory](.pi/extensions/35-memory.ts), [browser](.pi/extensions/50-browser/) | [tool-loading tests](.pi/tests/lazy-tools.test.mjs) |
 | Scheduled results | [scheduler](projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/runner.py) | [scheduler tests](projects/operation-jarvis/jarvisd/tests/scheduler/) |
 | Native state and control | [`jarvisd`](projects/operation-jarvis/jarvisd/jarvisd.py) | [API and state tests](projects/operation-jarvis/jarvisd/tests/) |

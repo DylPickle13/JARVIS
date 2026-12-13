@@ -38,7 +38,7 @@ def _find_operation_root(start: Path) -> Path:
 
 def _find_project_root(operation_root: Path) -> Path:
     for parent in operation_root.parents:
-        if (parent / "config.py").exists() and (parent / "pi_rpc.py").exists():
+        if (parent / ".pi").is_dir() and (parent / "projects").is_dir():
             return parent
     raise RuntimeError(f"Unable to locate JARVIS project root from {operation_root}")
 
@@ -47,8 +47,8 @@ OPERATION_ROOT = _find_operation_root(Path(__file__).resolve())
 PROJECT_ROOT = _find_project_root(OPERATION_ROOT)
 VOICE_ROOT = OPERATION_ROOT / "voice"
 
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+if str(OPERATION_ROOT) not in sys.path:
+    sys.path.append(str(OPERATION_ROOT))
 if str(VOICE_ROOT) not in sys.path:
     sys.path.insert(0, str(VOICE_ROOT))
 
@@ -56,11 +56,11 @@ from room_audio_control import RoomAudioControl, automatic_voice
 from room_audio_followup import WakeFollowups
 from room_audio_logging import bounded_stderr, RoutineRequestLogGate
 
-import config  # noqa: E402
+from jarvis_shared import env as config  # noqa: E402
 
 config.load_project_env(PROJECT_ROOT / ".env")
 
-import pi_rpc  # noqa: E402
+from jarvis_shared import pi_rpc  # noqa: E402
 import voice_pipeline  # noqa: E402
 import voice_lines  # noqa: E402
 from phrase_banks import room_banks_from_env  # noqa: E402

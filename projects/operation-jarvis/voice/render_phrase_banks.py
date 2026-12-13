@@ -31,8 +31,10 @@ def sample_quality(data):
 
 def build(output):
     # Do not start VoicePipeline, its session, ASR, or warm-up paths.
-    import config
     operation = Path(__file__).resolve().parent.parent
+    if str(operation) not in sys.path:
+        sys.path.append(str(operation))
+    from jarvis_shared import env as config
     for file in (operation.parents[1] / '.env', operation / '.env', operation / 'voice/.env'):
         config.load_project_env(file)
     from voice_pipeline import VoicePipelineConfig

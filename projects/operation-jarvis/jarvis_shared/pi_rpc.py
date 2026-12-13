@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-import config
+from . import env as config
 
 
 DEFAULT_PI_CODING_AGENT_COMMAND = "pi"

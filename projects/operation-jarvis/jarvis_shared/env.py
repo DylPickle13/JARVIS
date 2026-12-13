@@ -1,3 +1,5 @@
+"""Repository .env parsing, typed environment getters, and process logging."""
+
 from __future__ import annotations
 
 import logging
@@ -5,7 +7,8 @@ import os
 import re
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+# JARVIS/projects/operation-jarvis/jarvis_shared/env.py -> JARVIS/
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DOTENV_PATH = PROJECT_ROOT / ".env"
 DEFAULT_SCHEDULER_PATH = (
     "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:"
@@ -61,6 +64,11 @@ def load_project_env(path: str | Path = DOTENV_PATH, *, override: bool = False) 
 def get_str_env(name: str, default: str = "", *, strip: bool = True) -> str:
     value = os.environ.get(name, default)
     return value.strip() if strip else value
+
+
+def get_bool_env(name: str, default: bool = False) -> bool:
+    raw_default = "1" if default else "0"
+    return get_str_env(name, raw_default).lower() in {"1", "true", "yes", "on"}
 
 
 def get_int_env(name: str, default: int, *, minimum: int = 0) -> int:

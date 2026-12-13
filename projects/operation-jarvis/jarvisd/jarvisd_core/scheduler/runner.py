@@ -25,10 +25,11 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[5]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+OPERATION_ROOT = ROOT / "projects" / "operation-jarvis"
+if str(OPERATION_ROOT) not in sys.path:
+    sys.path.append(str(OPERATION_ROOT))
 
-import config
+from jarvis_shared import env as config
 
 config.load_project_env(ROOT / ".env")
 LOGGER = config.get_logger("jarvis.scheduler")

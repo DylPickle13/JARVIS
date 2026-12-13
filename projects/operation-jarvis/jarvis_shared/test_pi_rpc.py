@@ -1,14 +1,26 @@
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+OPERATION_ROOT = Path(__file__).resolve().parents[1]
+if str(OPERATION_ROOT) not in sys.path:
+    sys.path.append(str(OPERATION_ROOT))
 
-import pi_rpc
+from jarvis_shared import env, pi_rpc
+
+
+class SharedRootTests(unittest.TestCase):
+    def test_paths_resolve_to_repository_root(self) -> None:
+        repository = OPERATION_ROOT.parents[1]
+        self.assertEqual(env.PROJECT_ROOT, repository)
+        self.assertEqual(env.DOTENV_PATH, repository / ".env")
+        self.assertEqual(pi_rpc.PROJECT_ROOT, repository)
+        if "JARVIS_PI_SESSION_STATUS_FILE" not in os.environ:
+            self.assertEqual(pi_rpc.PI_SESSION_STATUS_FILE,
+                             repository / ".pi" / "runtime" / "pi-rpc-sessions.json")
 
 
 class PiRpcTests(unittest.TestCase):

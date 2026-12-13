@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import queue
+import sys
 import tempfile
 import threading
 import time
@@ -21,8 +22,12 @@ from huggingface_hub import hf_hub_download
 from piper import PiperVoice, SynthesisConfig
 import requests
 
-import config
-import asr_backends
+_OPERATION_ROOT = Path(__file__).resolve().parents[1]
+if str(_OPERATION_ROOT) not in sys.path:
+    sys.path.append(str(_OPERATION_ROOT))
+
+from jarvis_shared import env as config  # noqa: E402
+import asr_backends  # noqa: E402
 import voice_lines
 
 LOGGER = config.get_logger("operation_jarvis.voice.pipeline")

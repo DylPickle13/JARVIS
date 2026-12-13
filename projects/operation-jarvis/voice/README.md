@@ -11,9 +11,9 @@ The Mac-side speech code for JARVIS. Room audio uses it to transcribe speech and
 - `apple_asr/`: compiled Swift command-line helper using macOS 26 `SpeechAnalyzer`, `SpeechTranscriber`, and `DictationTranscriber`.
 - `voice_commands.py`: exact busy-only `stop` control policy.
 - `APPEND_SYSTEM.md`: presentation-only overlay shared by interactive Room Audio Session 10 and standalone room Pi RPC. Core tools, safety, permissions, and local context come from the normal Pi prompt; do not duplicate device instructions here.
-- `test_asr_backends.py`, `test_voice_pipeline.py`, `test_pi_rpc.py`: backend, pipeline, and Pi RPC regression tests.
+- `test_asr_backends.py`, `test_voice_pipeline.py`: backend and pipeline regression tests.
 
-The persistent Pi RPC implementation lives at repository root in [`../../../pi_rpc.py`](../../../pi_rpc.py). The active room bridge lives in [`../room-audio/room_audio_server.py`](../room-audio/room_audio_server.py).
+The persistent Pi RPC client and `.env` helpers live in [`../jarvis_shared/`](../jarvis_shared/) (with `test_pi_rpc.py`); `voice_pipeline.py` adds `projects/operation-jarvis` to `sys.path` to import them. The active room bridge lives in [`../room-audio/room_audio_server.py`](../room-audio/room_audio_server.py).
 
 ## Pipeline
 
@@ -106,9 +106,9 @@ responses. Historical farewells in the departure changelog are labelled as such.
 From the repository root:
 
 ```bash
-export PYTHONPATH="$PWD:$PWD/projects/operation-jarvis/voice"
+export PYTHONPATH="$PWD/projects/operation-jarvis/voice"
 .venv/bin/python projects/operation-jarvis/voice/test_asr_backends.py
-.venv/bin/python projects/operation-jarvis/voice/test_pi_rpc.py
+.venv/bin/python projects/operation-jarvis/jarvis_shared/test_pi_rpc.py
 .venv/bin/python projects/operation-jarvis/voice/test_voice_pipeline.py
 .venv/bin/python projects/operation-jarvis/room-audio/test_room_audio_interrupt.py
 ```

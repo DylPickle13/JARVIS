@@ -9,8 +9,9 @@ import wave
 
 def synthesize(text_path, output_path):
     root = Path(__file__).resolve().parent.parent
-    sys.path.insert(0, str(root / 'voice'))
-    import config
+    if str(root) not in sys.path:
+        sys.path.append(str(root))
+    from jarvis_shared import env as config
     from huggingface_hub import hf_hub_download
     from piper import PiperVoice, SynthesisConfig
 

@@ -56,8 +56,9 @@ def configure(args):
     if not client_python.is_file() or not (app/'Contents/MacOS/go2rtc').is_file():
         raise AudioError('camera_endpoint_dependency_missing')
     # Only the existing room token is copied, not cloud or other project secrets.
-    sys.path.insert(0, str(OPERATION/'voice'))
-    import config
+    if str(OPERATION) not in sys.path:
+        sys.path.append(str(OPERATION))
+    from jarvis_shared import env as config
     token = config.parse_dotenv_file(ROOT/'.env').get('JARVIS_ROOM_AUDIO_TOKEN', '')
     if not token:
         raise AudioError('existing_room_token_required')
