@@ -891,6 +891,25 @@ installation remain separate operations; the app installer restarts no services.
 
 ## Current recovery retention and cleanup
 
+Current signed recovery archives are **273** (installed and independently verified on
+both devices) and **272** (exact immediate signed rollback). After the build-273 commit
+[`1a3191d`](https://github.com/DylPickle13/JARVIS/commit/1a3191d) was pushed, the owner
+requested removal of stale rollbacks and backups. At **21:20 EST, December 12, 2026**,
+the superseded signed archives **270** and **271** and the regenerable 272/273 build
+caches (`simulator-derived`, `archive-derived`, `shared-build`) were removed:
+**6.25 GiB allocated** across 8 exact roots, with an observed **5.46 GiB** free-space
+increase. The pruned archives' plists, profiles, entitlements and signature reports
+are retained in `pruned-archive-metadata/` with `primary-archive-pruned.json` markers;
+their recovery references are historical, not runnable. **5,009 retained evidence
+files** (sources, manifests/seals, logs, test results, deployment receipts) passed
+before/after hash verification, and both 272/273 payload seals and all eight bundle
+signatures passed before and after. A leftover `JARVIS Build 208 Validation` simulator
+and session scratch files were also removed. All 20 protected service records and
+existing Pi panes were unchanged. `private-rollbacks/`, `candidates/`, the superseded
+271 attempt's evidence and unrelated JARVIS backups were not pruned. Receipt:
+`owner-commit-cleanup-20261213T022031Z/cleanup.json` in the 273 artifact.
+Earlier cleanup follows; its retention statements describe the state at that time.
+
 Owner-approved cleanup after build 247 removed **five obsolete secondary rollback
 archives** (builds 127, 239, 240, 241 and 242), the unused ignored
 `JARVISKit/.build/` cache, superseded validation source copies and duplicate
