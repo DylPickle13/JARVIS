@@ -146,6 +146,34 @@ class NewSessionStatusTests(unittest.TestCase):
             history.write("x" * (jarvisd.MAX_PI_HISTORY_PROBE_BYTES + 1))
         self.assertTrue(jarvisd._pi_history_has_conversation(str(self.history)))
 
+    def test_rpc_active_counts_pi_rpc_dict_entries_with_live_pids_only(self):
+        import os
+        rpc = self.root / "pi-rpc-sessions.json"
+        rpc.write_text(json.dumps({"version": 1, "sessions": {
+            "live-active": {"id": "live-active", "pid": os.getpid(), "active": True},
+            "live-idle": {"id": "live-idle", "pid": os.getpid(), "active": False},
+            "dead-active": {"id": "dead-active", "pid": 2 ** 22 + 7, "active": True},
+            "bad-pid": {"id": "bad-pid", "pid": "123", "active": True},
+        }}))
+
+        def fake_kill(pid, signal):
+            if pid != os.getpid():
+                raise ProcessLookupError(pid)
+
+        with mock.patch.object(jarvisd, "_mobile_pi_session_states", return_value=[]), \
+             mock.patch.object(jarvisd, "PI_RPC_SESSIONS", rpc), \
+             mock.patch.object(jarvisd.os, "kill", side_effect=fake_kill):
+            result = jarvisd._pi_sessions()
+        self.assertEqual(result["rpcActive"], 1)
+        self.assertEqual(result["active"], result["localActive"] + 1)
+
+    def test_rpc_active_accepts_legacy_list_without_pids(self):
+        rpc = self.root / "pi-rpc-sessions.json"
+        rpc.write_text(json.dumps([{"active": True}, {"active": False}, "junk"]))
+        with mock.patch.object(jarvisd, "_mobile_pi_session_states", return_value=[]), \
+             mock.patch.object(jarvisd, "PI_RPC_SESSIONS", rpc):
+            self.assertEqual(jarvisd._pi_sessions()["rpcActive"], 1)
+
     def test_new_is_inactive_in_aggregate_counts(self):
         self.status("new", hasConversation=False)
         with mock.patch.object(jarvisd, "_mobile_pi_session_states", return_value=[]), \

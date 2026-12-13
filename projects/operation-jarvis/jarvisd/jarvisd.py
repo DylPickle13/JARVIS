@@ -878,8 +878,11 @@ def _pi_sessions() -> dict:
         try:
             data = json.loads(PI_RPC_SESSIONS.read_text(encoding="utf-8"))
             sessions = data if isinstance(data, list) else data.get("sessions", [])
+            # pi_rpc publishes {"sessions": {status_id: entry}}; accept the legacy list too.
+            if isinstance(sessions, dict):
+                sessions = list(sessions.values())
             for session in sessions:
-                if isinstance(session, dict) and session.get("active"):
+                if isinstance(session, dict) and session.get("active") and _rpc_status_pid_alive(session.get("pid")):
                     rpc_active += 1
         except Exception:  # noqa: BLE001
             pass
@@ -1431,6 +1434,21 @@ def _read_signing_renewal_status() -> dict:
         return payload if isinstance(payload, dict) else {}
     except (OSError, ValueError, json.JSONDecodeError):
         return {}
+
+
+def _rpc_status_pid_alive(pid: object) -> bool:
+    """Ignore entries left behind by a Pi RPC host killed mid-prompt; entries without a PID still count."""
+    if pid is None:
+        return True
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def _signing_renewal_pid_is_running(payload: dict) -> bool:

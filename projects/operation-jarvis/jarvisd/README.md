@@ -1,4 +1,14 @@
-> **Active release (2026-12-12 EST):** `20261212T171344Z-pi-update-indicator`, copied
+> **Active release (2026-12-12 EST, late):** `20261213T033802Z-pi-rpc-active-count`, copied
+> from `20261212T171344Z-pi-update-indicator` with only the `pi.rpcActive` fix:
+> `_pi_sessions()` now reads `pi_rpc`'s dict-shaped `sessions` map (the legacy list is
+> still accepted) and ignores active entries whose host PID has exited. Previously the
+> dict was iterated by key, so `rpcActive` was always 0. Room-audio Pi RPC status now
+> lands in `.pi/runtime/pi-rpc-sessions.json` because the shared client moved to
+> [`jarvis_shared/`](../jarvis_shared/). Release verify 923 OK; repo verify 1070 OK;
+> deploy gap 0.49 s, readiness 200, protected state unchanged; a live injected status
+> entry was counted, then cleared. Rollback: `prior-*.plist` in that release.
+>
+> **Previous release (2026-12-12 EST):** `20261212T171344Z-pi-update-indicator`, copied
 > from `20261206T144012Z-security-read-confirm` with only the Pi release check: a
 > noncritical `piUpdate` subsystem (installed `~/.pi/agent/install/current-version` vs
 > `https://pi.dev/api/latest-version`, checked hourly, failures retried after 10 min,
