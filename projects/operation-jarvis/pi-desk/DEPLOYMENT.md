@@ -1,3 +1,22 @@
+# Provider logos in the quota header — 2026-12-16, installed; viewer reopen pending
+
+Owner approved: logos instead of names, weekly first, mockup glyphs, no window
+labels, remaining (not used) percentages. Header now reads e.g.
+`>_ 68%↻2d4h 91%↻48m ┃ ✻ 98%↻2d4h 20%↻4h12m` — Codex `>_` lilac/blue, Claude `✻`
+coral, bold; grey logo when stale/unavailable. Resets show two units; the inline
+label shortens to one-unit resets, then percentages only, before adding a row.
+Wire contract, jarvisd and host stream unchanged; click detail unchanged.
+
+- **243 pi-desk tests passed**, including the real-tmux cell-width check for
+  `>_`, `✻`, `↻` and `┃`.
+- **mac-mini-64**: installed only `provider_quotas.py` and its manifest entry (the
+  other 28 entries unchanged). Backup:
+  `~/.local/state/pi-desk/backups/logo-quotas-20261216T170717Z/`. Rollback: copy
+  both files back. No viewer, agent or service was signalled or restarted.
+- **mac-mini-16** has no Pi Desk installation; nothing to install.
+- The attached viewer keeps the old renderer until all viewers detach (Ctrl+A, d)
+  and `pi-desk` is reopened.
+
 # Pi update indicator + F10 update-then-restart — 2026-12-12, installed
 
 Owner approved ("pi only, `u` only when an update exists, yes go ahead"). Source

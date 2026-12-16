@@ -1,9 +1,23 @@
-"""Compact, credential-free Codex + Claude labels. No network calls."""
+"""Compact, credential-free Codex + Claude labels with brand logos. No network calls."""
 import datetime as dt
 
 import codex_quota as base
 
-PROVIDERS = (('codexQuota', 'Codex', 'Cx'), ('claudeQuota', 'Claude', 'Cl'))
+# Brand marks drawn as text: Codex's lilac-to-blue `>_` prompt and Claude's coral
+# spark (`✻`, as printed by Claude Code). Every logo glyph is one cell in Menlo,
+# VS Code (xterm.js) and Pi Desk's tmux, so len() remains the cell count.
+CODEX_LILAC = '#B9A3F5'
+CODEX_BLUE = '#6F8CFF'
+CLAUDE_CORAL = '#D97757'
+# A segment's colour may carry tmux attributes: logos are bold and the segment
+# after a logo restores normal weight.
+BOLD, NORMAL = ',bold', ',nobold'
+# (wire key, display name for the click detail, logo segments)
+PROVIDERS = (('codexQuota', 'Codex', (('>', CODEX_LILAC), ('_', CODEX_BLUE))),
+             ('claudeQuota', 'Claude', (('✻', CLAUDE_CORAL),)))
+DIVIDER = ' ┃ '
+# Header detail, longest first: two-unit resets (2d4h), one unit (2d), none.
+PRECISIONS = (2, 1, 0)
 
 
 def is_bundle(value):
@@ -15,7 +29,8 @@ def normalize(value, now=None):
     return {key: base.normalize(value.get(key), now) for key, _, _ in PROVIDERS}
 
 
-def countdown(value, now):
+def countdown(value, now, precision=2):
+    """Time until reset: `2d4h`/`4h12m` at precision 2, `2d`/`4h` at 1."""
     date = base.timestamp(value.get('resetAt'))
     if date is None:
         return '?'
@@ -24,29 +39,53 @@ def countdown(value, now):
         return 'due'
     if seconds < 60:
         return '<1m'
-    if seconds < 3600:
-        return f'{seconds // 60}m'
-    if seconds < 86400:
-        return f'{seconds // 3600}h'
-    return f'{seconds // 86400}d'
+    for size, unit, minor_size, minor_unit in ((86400, 'd', 3600, 'h'), (3600, 'h', 60, 'm')):
+        if seconds >= size:
+            major, rest = divmod(seconds, size)
+            minor = rest // minor_size
+            return f'{major}{unit}' + (f'{minor}{minor_unit}' if precision > 1 and minor else '')
+    return f'{seconds // 60}m'
 
 
-def provider_segments(key, name, value, now):
+def logo(key, live=True):
+    """Brand colours only for a live reading; grey marks stale/unavailable."""
+    marks = next(marks for name, _, marks in PROVIDERS if name == key)
+    return tuple((text, (colour if live else base.GREY) + BOLD) for text, colour in marks)
+
+
+def provider_segments(key, value, now, precision=2):
+    """Logo, then main (weekly) and five-hour remaining, each with its reset."""
     quota = base.normalize(value.get(key), now)
-    if quota['status'] != 'live':
-        return ((name + ' ' + base.status_text(quota['status']), base.GREY),)
-    segments = [(name + ' ' + base.main_prefix(quota['mainLabel']) + ':', base.GREY)]
+    live = quota['status'] == 'live'
+    segments = list(logo(key, live))
+    if not live:
+        segments.append((' ' + base.status_text(quota['status']), base.GREY + NORMAL))
+        return tuple(segments)
+    segments.append((' ', base.GREY + NORMAL))
+    prefix = base.main_prefix(quota['mainLabel'])
+    if prefix != 'W':
+        segments.append((prefix + ':', base.GREY))  # Monthly/30d gauges stay labelled.
     for index, window in enumerate(('weekly', 'fiveHour')):
         if index:
             if quota['fiveHourNone']:
                 break  # The plan has no five-hour limit; nothing to show.
-            segments.append((' 5h:', base.GREY))
+            segments.append((' ', base.GREY))
         sample = quota[window]
         remaining = sample['remainingPercent']
-        segments.extend(((base.percent(remaining), base.color(remaining)),
-                         ('↻' + countdown(sample, now), base.GREY)))
+        segments.append((base.percent(remaining), base.color(remaining)))
+        if precision:
+            segments.append(('↻' + countdown(sample, now, precision), base.GREY))
         if index and quota['fiveHourEnforced'] is False:
             segments.append(('p', base.GREY))  # Tracking only: enforcement paused.
+    return tuple(segments)
+
+
+def joined(parts):
+    segments = []
+    for part in parts:
+        if segments:
+            segments.append((DIVIDER, base.GREY))
+        segments.extend(part)
     return tuple(segments)
 
 
@@ -55,14 +94,15 @@ def label_segments(value, now=None):
         return base.label_segments(value, now)  # Compatibility with older viewers/tests.
     now = now or dt.datetime.now(dt.timezone.utc)
     choices = []
-    for abbreviated in (False, True):
-        segments = []
-        for key, name, short in PROVIDERS:
-            if segments:
-                segments.append((' · ', base.GREY))
-            segments.extend(provider_segments(key, short if abbreviated else name, value, now))
-        choices.append(tuple(segments))
+    for precision in PRECISIONS:
+        choice = joined(provider_segments(key, value, now, precision) for key, _, _ in PROVIDERS)
+        if choice not in choices:
+            choices.append(choice)
     return tuple(choices)
+
+
+def cells(segments):
+    return sum(len(text) for text, _ in segments)
 
 
 def markup(segments):
@@ -72,16 +112,15 @@ def markup(segments):
 
 
 def status_rows(value, width, now=None):
-    """Extra row(s) when the tab row cannot fit both complete quota labels."""
+    """Extra row(s) when the tab row cannot fit even the compact quota label."""
     now = now or dt.datetime.now(dt.timezone.utc)
     for segments in label_segments(value, now):
-        if sum(len(text) for text, _ in segments) <= width:
+        if cells(segments) <= width:
             return (markup(segments),)
     rows = []
-    for key, name, short in PROVIDERS:
-        segments = provider_segments(key, name, value, now)
-        if sum(len(text) for text, _ in segments) > width:
-            segments = provider_segments(key, short, value, now)
+    for key, _, _ in PROVIDERS:
+        choices = [provider_segments(key, value, now, precision) for precision in PRECISIONS]
+        segments = next((choice for choice in choices if cells(choice) <= width), choices[-1])
         # Terminals smaller than a single provider label are physically unable
         # to show every field. Clip safely; never overflow into session controls.
         bounded = []

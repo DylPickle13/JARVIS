@@ -115,24 +115,31 @@ not report and are not counted. The check never downloads or installs anything.
 ### Codex and Claude quota in the header
 
 The header shows **remaining** account-wide quota for both subscriptions, using
-jarvisd's sanitized cache. Example values:
+jarvisd's sanitized cache. Each provider is identified by a text logo instead of
+its name (2026-12-16): Codex's `>_` prompt in lilac (`#B9A3F5`) and blue
+(`#6F8CFF`), and Claude's spark `✻` in coral (`#D97757`), both bold. Example:
 
 ```text
-Codex W:68%↻2d 5h:91%↻48m · Claude W:98%↻2d 5h:20%↻48m
+>_ 68%↻2d4h 91%↻48m ┃ ✻ 98%↻2d4h 20%↻4h12m
 ```
 
-`W` means weekly; `5h` is the five-hour window; `↻` precedes a compact reset
-countdown. `p` after a Codex five-hour countdown means enforcement is paused
-(the number is tracking only). Missing windows/reset times show `n/a` / `?`.
-Claude has only the overall weekly and five-hour windows, not model-specific limits.
+Each provider shows its **weekly** gauge first, then the **five-hour** window;
+`↻` precedes the time until that window resets (`2d4h`, `4h12m`, `48m`, `<1m`).
+The five-hour countdown never reaches days, which tells the windows apart. A
+Codex main gauge that is not weekly keeps a prefix (`M:` monthly, `30d:`). `p`
+after a Codex five-hour value means enforcement is paused (tracking only).
+Missing windows/reset times show `n/a` / `?`. Claude has only the overall weekly
+and five-hour windows, not model-specific limits. A stale, unavailable, inactive
+or signed-out provider shows a **grey** logo and the state (`✻ stale`).
 
-All values and resets are visible **without clicking**. Shortcut hints yield first;
-provider names can shorten to `Cx` / `Cl`. If both complete labels cannot fit
-beside the session tabs, the viewer adds a compact quota row, or one row per
-provider on narrower displays. Warnings retain their own row. Session tabs and
-pane identities are untouched. At least 40 columns are recommended to retain all
-fields; physically smaller terminals clip safely instead of overwriting controls.
-The optional inline click still opens only a client-scoped detail message.
+As space runs out, shortcut hints yield first, then the inline label shortens:
+one-unit resets (`↻2d`, `↻4h`), then percentages only (`>_ 68% 91% ┃ ✻ 98% 20%`).
+If even that cannot fit beside the session tabs, the viewer adds a quota row with
+full resets, or one row per provider on narrower displays. Warnings retain their
+own row. Session tabs and pane identities are untouched. Physically tiny terminals
+clip safely instead of overwriting controls. Every logo glyph is one cell in Menlo,
+VS Code and Pi Desk's tmux (`test_cell_widths.py`). Clicking the label opens a
+client-scoped detail message that names both providers with exact resets.
 
 Each actual percentage uses purple (`#D183E8`) at 30% or more, red (`#FF3847`)
 below 30%; labels, punctuation, countdowns and unknown/stale states stay grey.
@@ -439,7 +446,7 @@ stop only the dedicated `pi-desk` socket, **never `jarvis-mobile`**.
   the display through Python, as do missing/dead-pane repairs.
 - `navigate.py`: fallback for adaptive and legacy workspaces.
 - `health.py`, `status_stream.py`: bounded diagnostics and host lifecycle/quota projection.
-- `provider_quotas.py`: compact dual-provider labels, visible reset countdowns and narrow-viewer rows.
+- `provider_quotas.py`: logo-led dual-provider labels, two-unit reset countdowns and narrow-viewer rows.
 - `codex_quota.py`: shared sanitized quota wire contract, independent freshness, colours,
   responsive labels and reset-countdown details.
 - `install.py`: common deployment, manifest and allowlisted rollback copies.

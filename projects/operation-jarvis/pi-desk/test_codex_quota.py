@@ -528,7 +528,9 @@ class QuotaTmuxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             feed = mock.Mock(backend=mock.Mock(host='test'), connection='Mac connected · Session status live')
             updated = copy.deepcopy(self.quota)
-            updated['weekly']['resetAt'] = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=3)).isoformat()
+            # Ten minutes earlier still displays the same two-unit countdown (2d3h).
+            weekly = quota.timestamp(self.quota['weekly']['resetAt'])
+            updated['weekly']['resetAt'] = (weekly - dt.timedelta(minutes=10)).isoformat()
             samples = iter((self.quota, updated, updated))
             def poll():
                 feed.quota = next(samples)

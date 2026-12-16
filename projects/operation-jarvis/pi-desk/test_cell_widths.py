@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parent
 INSTALLED = Path.home() / '.local/share/pi-desk/bin/tmux'
 # Expected widths are xterm.js Unicode 11 per-codepoint counts (VS Code's terminal).
 SAMPLES = {'বাংলা': 5, 'मराठी': 5, 'हिंदी': 4, 'ਪੰਜਾਬੀ': 5, 'తెలుగు': 5,
-           'ไทย': 3, 'සිංහල': 4, '⚠️': 1, '日本語': 6, 'abc': 3}
+           'ไทย': 3, 'සිංහල': 4, '⚠️': 1, '日本語': 6, 'abc': 3,
+           # Provider quota logos and reset marker.
+           '>_': 2, '✻': 1, '↻': 1, '┃': 1}
 
 
 def binary():

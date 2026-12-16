@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import re
 import shutil
+import unicodedata
 import unittest
 import uuid
 from unittest import mock
@@ -23,23 +24,62 @@ class ProviderQuotaTests(unittest.TestCase):
         self.value['claudeQuota']['weekly']['remainingPercent'] = 98
         self.value['claudeQuota']['fiveHour']['remainingPercent'] = 20
 
-    def test_both_windows_and_resets_always_in_every_candidate(self):
-        for segments in provider_quotas.label_segments(self.value, self.now):
-            label = ''.join(text for text, _ in segments)
-            for text in ('W:68%↻2d', '5h:91%↻48m', 'W:98%↻2d', '5h:20%↻48m'):
-                self.assertIn(text, label)
+    def text(self, segments):
+        return ''.join(text for text, _ in segments)
+
+    def test_logo_ladder_weekly_first_and_every_percentage_in_every_candidate(self):
+        choices = provider_quotas.label_segments(self.value, self.now)
+        self.assertEqual([self.text(segments) for segments in choices],
+                         ['>_ 68%↻2d4h 91%↻48m ┃ ✻ 98%↻2d4h 20%↻48m',
+                          '>_ 68%↻2d 91%↻48m ┃ ✻ 98%↻2d 20%↻48m',
+                          '>_ 68% 91% ┃ ✻ 98% 20%'])
+        for segments in choices:
+            self.assertEqual(segments[:3], (('>', provider_quotas.CODEX_LILAC + ',bold'),
+                                            ('_', provider_quotas.CODEX_BLUE + ',bold'),
+                                            (' ', codex_quota.GREY + ',nobold')))
+            self.assertIn(('✻', provider_quotas.CLAUDE_CORAL + ',bold'), segments)
             self.assertIn(('20%', codex_quota.CRITICAL), segments)
             self.assertIn(('98%', codex_quota.ACCENT), segments)
+            self.assertNotIn('Codex', self.text(segments))
+            self.assertNotIn('Claude', self.text(segments))
+        # The click detail still names both providers in full.
+        detail = provider_quotas.details(self.value, self.now)
+        self.assertIn('Codex — Weekly: 68%, resets in 2d 4h', detail)
+        self.assertIn('Claude — Weekly: 98%', detail)
+
+    def test_countdown_two_units_then_one(self):
+        cases = ((None, '?', '?'), (-5, 'due', 'due'), (30, '<1m', '<1m'), (48 * 60, '48m', '48m'),
+                 (3600, '1h', '1h'), (4 * 3600 + 12 * 60 + 59, '4h12m', '4h'),
+                 (86400, '1d', '1d'), (2 * 86400 + 4 * 3600 + 59 * 60, '2d4h', '2d'),
+                 (29 * 86400 + 3599, '29d', '29d'))
+        for seconds, full, short in cases:
+            reset = None if seconds is None else (self.now + dt.timedelta(seconds=seconds)).isoformat()
+            with self.subTest(seconds=seconds):
+                self.assertEqual(provider_quotas.countdown({'resetAt': reset}, self.now), full)
+                self.assertEqual(provider_quotas.countdown({'resetAt': reset}, self.now, 1), short)
+
+    def test_logos_are_single_cell_text_glyphs(self):
+        for _, _, marks in provider_quotas.PROVIDERS:
+            for text, colour in marks:
+                self.assertEqual(len(text), 1)
+                self.assertIn(unicodedata.east_asian_width(text), ('N', 'Na'))
+                self.assertEqual(unicodedata.combining(text), 0)
+                self.assertRegex(colour, r'^#[0-9A-F]{6}$')
 
     def test_stale_unavailable_and_paused_are_independent(self):
         self.value['claudeQuota']['checkedAt'] = (self.now - dt.timedelta(seconds=901)).isoformat()
-        label = ''.join(text for text, _ in provider_quotas.label_segments(self.value, self.now)[0])
-        self.assertIn('Claude stale', label)
-        self.assertIn('Codex W:68%', label)
+        choices = provider_quotas.label_segments(self.value, self.now)
+        label = self.text(choices[0])
+        self.assertTrue(label.endswith(' ┃ ✻ stale'))
+        self.assertIn('>_ 68%↻2d4h', label)
         self.assertNotIn('98%', label)
+        # A stale logo turns grey; the live one keeps its brand colour.
+        self.assertIn(('✻', codex_quota.GREY + ',bold'), choices[0])
+        self.assertIn(('>', provider_quotas.CODEX_LILAC + ',bold'), choices[0])
         self.value['codexQuota']['fiveHourEnforced'] = False
-        label = ''.join(text for text, _ in provider_quotas.label_segments(self.value, self.now)[0])
-        self.assertIn('48mp', label)
+        choices = provider_quotas.label_segments(self.value, self.now)
+        self.assertIn('91%↻48mp', self.text(choices[0]))
+        self.assertIn('91%p', self.text(choices[-1]))
         self.assertEqual(provider_quotas.normalize(None)['claudeQuota'], codex_quota.UNAVAILABLE)
 
     def test_extra_rows_fit_without_losing_windows_at_supported_widths(self):
@@ -51,6 +91,7 @@ class ProviderQuotaTests(unittest.TestCase):
             for percent in ('68%', '91%', '98%', '20%'):
                 self.assertIn(percent, label)
             self.assertEqual(label.count('↻'), 4)
+            self.assertEqual((label.count('>_'), label.count('✻')), (1, 1))
         for width in (1, 10, 20):
             self.assertTrue(all(len(plain_text(row)) <= width
                                 for row in provider_quotas.status_rows(self.value, width, self.now)))
@@ -91,8 +132,7 @@ class InactiveSubscriptionTests(unittest.TestCase):
         self.assertEqual(feed['codexQuota'], {'status': 'inactive', 'checkedAt': self.checked})
         bundle = provider_quotas.normalize(feed, self.now)
         label = ''.join(text for text, _ in provider_quotas.label_segments(bundle, self.now)[0])
-        self.assertIn('Codex inactive', label)
-        self.assertIn('Claude W:40%', label)
+        self.assertEqual(label, '>_ inactive ┃ ✻ 40%↻? 90%↻?')
         self.assertIn('Codex subscription inactive', provider_quotas.details(bundle, self.now))
         # Renormalizing the viewer's own output is idempotent.
         self.assertEqual(provider_quotas.normalize(bundle, self.now), bundle)
@@ -114,13 +154,11 @@ class InactiveSubscriptionTests(unittest.TestCase):
                    'weekly': {'remainingPercent': 97}, 'fiveHour': {'remainingPercent': 84}}
         feed = status_stream.snapshot({'subsystems': {'codexQuota': monthly, 'claudeQuota': limited}}, self.now)
         label = ''.join(t for t, _ in provider_quotas.label_segments(provider_quotas.normalize(feed, self.now), self.now)[0])
-        self.assertIn('Codex M:100%↻29d', label)
-        self.assertNotIn('Codex M:100%↻29d 5h', label)
-        self.assertIn('Claude W:97%', label)
+        self.assertTrue(label.startswith('>_ M:100%↻29d1h ┃ ✻ 97%↻? 84%↻?'))
         self.assertIn('Monthly: 100%', codex_quota.details(feed['codexQuota'], self.now))
         feed = status_stream.snapshot({'subsystems': {'codexQuota': signed_out, 'claudeQuota': limited}}, self.now)
         label = ''.join(t for t, _ in provider_quotas.label_segments(provider_quotas.normalize(feed, self.now), self.now)[0])
-        self.assertIn('Codex signed out', label)
+        self.assertTrue(label.startswith('>_ signed out ┃ ✻ 97%'))
         # A non-rate-limit error still marks the reading stale.
         failed = {**limited, 'rateLimited': None, 'lastError': 'Claude usage failed'}
         self.assertEqual(codex_quota.project(failed, self.now)['status'], 'stale')
@@ -150,10 +188,11 @@ class DualQuotaTmuxTests(unittest.TestCase):
             expanded = [core.tmux('display-message', '-p', '-t', self.name + ':0', '-F', row).stdout.rstrip('\n')
                         for row in rows]
             text = ' '.join(plain_text(row) for row in expanded)
-            self.assertIn('68%', text)
-            self.assertIn('98%', text)
-            self.assertEqual(text.count('5h:'), 2)
-            self.assertEqual(text.count('↻'), 4)
+            for percent in ('68%', '91%', '98%'):
+                self.assertIn(percent, text)
+            self.assertEqual((text.count('>_'), text.count('✻')), (1, 1))
+            # Resets drop only as the last inline step; extra rows keep them.
+            self.assertIn(text.count('↻'), (0, 4) if len(rows) == 1 else (4,))
             for row in expanded:
                 self.assertLessEqual(len(plain_text(row)), width)
             self.assertEqual(core.tmux('show-options', '-v', '-t', self.name, 'status').stdout.strip(),

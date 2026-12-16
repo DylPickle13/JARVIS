@@ -154,7 +154,7 @@ class HeaderTests(unittest.TestCase):
         self.assertIn('#[range=user|piupdate,fg=colour77]↑', bar)
         text = self.strip(bar)
         self.assertTrue(text.startswith(' PI-DESK ↑ ┃  01'))
-        self.assertIn('Pi ↑1.10.0 ┃ Codex', text)
+        self.assertIn('Pi ↑1.10.0 ┃ >_ unavailable ┃ ✻ unavailable', text)
         self.assertEqual(bar.count('range=user|piupdate'), 2)
         restart = self.strip(desktop.responsive_selector({}, 184, 3, 1, quota=QUOTA, pi=RESTART))
         self.assertIn('PI-DESK ↻ ┃', restart)
