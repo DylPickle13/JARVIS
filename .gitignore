@@ -33,5 +33,5 @@
 AuthKey_*
 .DS_Store
 
-/.pi/ssh-hosts.json
+/.pi/ssh-hosts.json*
 .pi/settings.json
