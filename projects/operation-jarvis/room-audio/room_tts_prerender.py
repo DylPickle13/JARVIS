@@ -1,4 +1,4 @@
-"""Silent, bounded, per-turn Piper pre-rendering; no playback or phrase cache.
+"""Silent, bounded, per-turn JARVIS-voice pre-rendering; no playback or phrase cache.
 
 Candidate audio is never returned to a consumer. commit() accepts only the
 completed agent answer and transfers WAVs matching its canonical speech text.

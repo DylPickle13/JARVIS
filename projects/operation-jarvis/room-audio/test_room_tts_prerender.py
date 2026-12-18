@@ -230,7 +230,7 @@ class PrerenderTests(unittest.TestCase):
         self.start(renderer, 'Ready, sir.')
         wait_for(lambda: renderer.stats()['renderedSegments'] == 1)
         stale = self.paths[0]
-        self.pipeline.config = replace(self.pipeline.config, tts_piper_volume=.5)
+        self.pipeline.config = replace(self.pipeline.config, tts_clone_voice='other-reference')
         output = renderer.commit('Ready, sir.')
         self.assertNotIn(stale, output)
         self.assertFalse(stale.exists())

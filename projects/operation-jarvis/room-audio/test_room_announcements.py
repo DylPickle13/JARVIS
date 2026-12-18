@@ -31,6 +31,20 @@ class RoomGreetingTests(unittest.TestCase):
         bridge._model, bridge._thinking = "fixture", "off"
         return bridge
 
+    def test_failure_notices_are_prerendered_and_reused(self):
+        bridge = self.make_bridge()
+        bridge._failure_notice_audio_b64 = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = iter(write_wav(Path(tmp) / f"{n}.wav") for n in range(2))
+            bridge._pipeline.synthesize_notice.side_effect = lambda text: next(paths)
+            bridge.warm_failure_notices()
+            bridge._pipeline._check_clone_tts.assert_called_once()
+            self.assertEqual(bridge._pipeline.synthesize_notice.call_count, 2)
+            bridge._pipeline.synthesize_notice.side_effect = RuntimeError("voice daemon down")
+            cached = bridge._failure_notice_b64(server.voice_lines.RENDER_FAILURE)
+        self.assertTrue(cached)
+        self.assertEqual(bridge._pipeline.synthesize_notice.call_count, 2)
+
     def test_master_switch_disables_arrival_without_synthesis(self):
         bridge = self.make_bridge()
         with mock.patch.object(server, "ROOM_GREETING_ENABLED", False):

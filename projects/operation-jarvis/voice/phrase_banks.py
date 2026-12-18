@@ -22,12 +22,15 @@ import wave
 
 ROOT = Path.home() / 'Library/Application Support/JARVIS/phrase-banks'
 CATALOGUE = Path(__file__).with_name('phrase_catalogue.json')
-COUNTS = {'wake': 24, 'processing': 24, 'arrival': 12, 'departure': 12}
+COUNTS = {'wake': 1, 'processing': 1, 'arrival': 12, 'departure': 12}
+# Wake/processing keep only their canonical live line; arrival/departure rotate dry humour.
+STYLE_COUNTS = {'wake': {'straight': 1}, 'processing': {'straight': 1},
+                'arrival': {'dry': 12}, 'departure': {'dry': 12}}
 # Events whose canonical straight-01 recording can replace rotation.
 FIXABLE_EVENTS = ('wake', 'processing')
-SETTINGS = ('tts_backend', 'tts_speed', 'tts_piper_repo_id', 'tts_piper_quality',
-            'tts_piper_length_scale', 'tts_piper_volume', 'tts_piper_noise_scale',
-            'tts_piper_noise_w_scale')
+# Voice identity bound into every manifest; the reference clip hash is recorded
+# separately as provenance (manifest 'clone').
+SETTINGS = ('tts_backend', 'tts_clone_model', 'tts_clone_voice', 'tts_clone_sample_rate')
 
 
 class BankError(ValueError):
@@ -54,9 +57,8 @@ def catalogue():
     for event, count in COUNTS.items():
         bank = [row for row in rows if row['event'] == event]
         if (len(bank) != count or len({row['text'] for row in bank}) != count
-                or any(sum(row['style'] == style for row in bank) != expected
-                       for style, expected in (('straight', 0 if event in ('arrival', 'departure') else count // 2),
-                                               ('dry', count if event in ('arrival', 'departure') else count // 2)))):
+                or any(sum(row['style'] == style for row in bank) != STYLE_COUNTS[event].get(style, 0)
+                       for style in ('straight', 'dry'))):
             raise BankError('invalid_bank_balance')
     return rows
 

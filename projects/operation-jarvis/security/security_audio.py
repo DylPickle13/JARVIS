@@ -62,7 +62,7 @@ def add_parser(sub):
             source = s.add_mutually_exclusive_group(required=True)
             source.add_argument('--text', help='Speech text (visible in shell history); prefer --text-file')
             source.add_argument('--text-file', help='UTF-8 local file, or - for stdin')
-            s.add_argument('--voice', default='jarvis', help='jarvis (Piper default), or installed macOS say voice')
+            s.add_argument('--voice', default='jarvis', help='jarvis (cloned JARVIS voice, default), or installed macOS say voice')
         if name == 'play':
             s.add_argument('file', help='Local audio file; URLs and playlists are not supported')
         if name in ('speak', 'play'):

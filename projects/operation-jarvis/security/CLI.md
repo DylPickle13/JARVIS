@@ -643,7 +643,7 @@ synthesized phrase duration varied, so these are not guaranteed savings. C230
 identity already took about 0.25 seconds; no doorbell padding was added. The room
 camera continues reusing its existing session; no service restart was performed.
 
-Speech defaults to our **JARVIS (Piper)** voice; no
+Speech defaults to our **JARVIS (cloned)** voice; no
 `--voice` override is needed. D235 identity is checked over direct HTTPS with
 hub/device locks before connecting to the PCMA/8 kHz speaker transport. This
 fresh identity-only check skips the full settings snapshot to reduce startup
@@ -673,7 +673,7 @@ separately commissioned. This is foreground CLI functionality, not a backend rou
 or an automatically installed service.
 
 ```bash
-# Default voice: the existing local Piper JARVIS voice, not the macOS system voice.
+# Default voice: the local cloned JARVIS voice, not the macOS system voice.
 ./security audio speak indoor-camera --text 'Good evening, sir.' --confirm
 ./security audio speak indoor-camera --text-file message.txt --volume 40 --confirm
 printf 'Good evening, sir.' | ./security audio speak indoor-camera --text-file - --confirm
@@ -723,11 +723,11 @@ printf 'Good evening, sir.' | ./security audio speak indoor-camera --text-file -
   Local Network permission. `--app /path/to/Your.app` selects another reviewed
   compatible bundle containing `Contents/MacOS/go2rtc`. The CLI does not download,
   re-sign, install, or auto-approve apps.
-- Default speech uses `../.venv/bin/python`, Piper and the already-cached
-  `jgkawell/jarvis` voice (high quality by default). The worker reads only the
-  project's `JARVIS_VOICE_TTS_*` synthesis preferences and environment overrides.
-  No model download, LLM call or microphone capture occurs. Missing dependencies
-  or cached models fail rather than silently switching voices.
+- Default speech uses `../.venv/bin/python` and the stdlib `security_tts.py`
+  worker, which asks the running JARVIS voice-clone daemon over its owner-only
+  socket (text split at sentences, at most 400 characters per request).
+  No model download, LLM call or microphone capture occurs. If the daemon is
+  unavailable the command fails rather than silently switching voices.
 - Backend implementation: `security_audio.py`; isolated synthesis worker:
   `security_tts.py`; offline tests: `test_security_audio.py`.
 

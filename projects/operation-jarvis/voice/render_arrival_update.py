@@ -10,7 +10,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import wave
 
 from phrase_banks import Bundle, catalogue, digest, encoded, read_private, wav_info
 from render_phrase_banks import sample_quality
@@ -35,21 +34,16 @@ def build(source: Path, output: Path, proposals):
         replacements[event] = iter(texts)
     if not replacements:
         raise ValueError('invalid_announcement_proposal')
-    from huggingface_hub import hf_hub_download
-    from piper import PiperVoice, SynthesisConfig
+    import clone_tts_client
     settings = old['settings']
-    quality = settings['tts_piper_quality']
-    filename = f'en/en_GB/jarvis/{quality}/jarvis-{quality}.onnx'
-    model = Path(hf_hub_download(settings['tts_piper_repo_id'], filename, local_files_only=True))
-    config = Path(hf_hub_download(settings['tts_piper_repo_id'], filename + '.json', local_files_only=True))
-    if (digest(model.read_bytes()) != old['model_sha256']
-            or digest(config.read_bytes()) != old['model_config_sha256']):
-        raise ValueError('cached_model_provenance_mismatch')
-    voice = PiperVoice.load(str(model), config_path=str(config))
-    synthesis = SynthesisConfig(
-        length_scale=settings['tts_piper_length_scale'] / settings['tts_speed'],
-        volume=settings['tts_piper_volume'], noise_scale=settings['tts_piper_noise_scale'],
-        noise_w_scale=settings['tts_piper_noise_w_scale'])
+    clone = old.get('clone') or {}
+    health = clone_tts_client.health()
+    # New clips must come from the same cloned voice as the copied ones.
+    if (not clone or health.get('model') != clone.get('model')
+            or health.get('model') != settings.get('tts_clone_model')
+            or health.get('referenceSha256') != clone.get('reference_sha256')
+            or health.get('sampleRate') != settings.get('tts_clone_sample_rate')):
+        raise ValueError('clone_voice_provenance_mismatch')
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     rows = catalogue()
     # Departure v2 retires the twelve old dry IDs, keeping twelve stable IDs.
@@ -64,8 +58,8 @@ def build(source: Path, output: Path, proposals):
             row['text'] = next(replacements[event])
             # Preserve stable IDs for an explicit, separately reviewed migration.
             row['style'] = 'dry'
-            with wave.open(str(path), 'wb') as wav:
-                voice.synthesize_wav(row['text'], wav, syn_config=synthesis)
+            path.write_bytes(clone_tts_client.synthesize(
+                row['text'], timeout=60, expected_rate=settings['tts_clone_sample_rate']))
         else:
             path.write_bytes(bundle.clips[row['id']].audio)
         path.chmod(0o600)

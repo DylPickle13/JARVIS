@@ -2,7 +2,7 @@
 
 ## Current choice
 
-- JARVIS TTS: existing high-quality cached Piper model/preferences.
+- JARVIS TTS: the local voice-clone daemon (Qwen3-TTS; see [voice README](../voice/README.md#jarvis-voice-qwen3-tts-clone)).
 - Camera **microphone**: native **PCMU (G.711 mu-law), mono 16 kHz**, without an
   intermediate downsample to 8 kHz. The camera room endpoint opts into the patch
   described below. The local wake/ASR client already consumes 16 kHz PCM.

@@ -9,7 +9,6 @@ yt-dlp
 # Avoid urllib3/OpenSSL warnings with the macOS system Python + LibreSSL.
 urllib3<2
 
-# Neutral room-audio ASR/Pi RPC/Piper pipeline.
+# Neutral room-audio ASR/Pi RPC pipeline (the JARVIS voice runs in voice/requirements-clone-tts.txt).
 requests==2.33.1
 huggingface_hub==1.14.0
-piper-tts==1.4.2

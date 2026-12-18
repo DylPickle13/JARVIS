@@ -4,7 +4,10 @@ The Mac-side speech code for JARVIS. Room audio uses it to transcribe speech and
 
 ## Files
 
-- `voice_pipeline.py`: pluggable ASR routing/fallback, optional direct oMLX chat, injected Pi RPC responses, transcript normalization, and bounded Piper synthesis.
+- `voice_pipeline.py`: pluggable ASR routing/fallback, optional direct oMLX chat, injected Pi RPC responses, transcript normalization, and bounded synthesis through the JARVIS voice-clone daemon.
+- `clone_tts_server.py`, `clone_tts_client.py`, `requirements-clone-tts.txt`, `scripts/install-clone-tts.sh`: the JARVIS voice-clone daemon and its stdlib client; see [JARVIS voice](#jarvis-voice-qwen3-tts-clone).
+- `approve_phrase_bank.py`: explicit owner approval of a staged phrase bundle (measured duration ceilings, `reviewed: true`).
+- `migrate_live_acks_only.py`: one-off selector migration for retiring the non-live wake/processing lines (2026-12-18).
 - `voice_lines.py`: side-effect-free catalogue of the remaining room announcements and fixed error notices. Edit named defaults here rather than copying dialogue into callers.
 - `phrase_catalogue.json`, `phrase_banks.py`, `render_phrase_banks.py`: opt-in approved-text banks, validated pre-rendered recordings and shared durable selection. See [PHRASE-BANKS.md](PHRASE-BANKS.md); not activated by default.
 - `asr_backends.py`: strict Apple Speech helper adapter plus the in-process oMLX callback adapter.
@@ -23,7 +26,7 @@ Raspberry Pi wake-accepted WAV
   → optional ASR fallback
   → neutral persistent Pi RPC session
   → concise final text
-  → local Piper JARVIS voice
+  → cloned JARVIS voice (Qwen3-TTS daemon)
   → bounded WAV response
 ```
 
@@ -58,7 +61,8 @@ Voice settings use the `JARVIS_VOICE_*` prefix:
 - `JARVIS_VOICE_APPLE_ASR_CONTEXTUAL_STRINGS`: comma/semicolon/pipe/newline-separated short recognition hints, capped at 100.
 - `JARVIS_VOICE_BASE_URL`, `JARVIS_VOICE_API_KEY`, `JARVIS_VOICE_ASR_MODEL`, `JARVIS_VOICE_ASR_LANGUAGE`: used only when explicitly opting into the oMLX ASR backend.
 - `JARVIS_VOICE_LLM_MODEL`, `JARVIS_VOICE_LLM_MAX_TOKENS`, `JARVIS_VOICE_LLM_TEMPERATURE`, `JARVIS_VOICE_LLM_TOP_P`.
-- `JARVIS_VOICE_TTS_BACKEND=piper` and the `JARVIS_VOICE_TTS_PIPER_*` voice controls.
+- `JARVIS_VOICE_TTS_BACKEND=qwen3-clone` (the only backend).
+- `JARVIS_VOICE_TTS_CLONE_*`: `SOCKET`, `MODEL`, `VOICE` (identity label bound into phrase banks), `SAMPLE_RATE` (22050), `TIMEOUT_SECONDS` (20) and `STARTUP_WAIT_SECONDS` (45).
 - `JARVIS_VOICE_ASR_TIMEOUT_SECONDS`, `JARVIS_VOICE_LLM_TIMEOUT_SECONDS`, `JARVIS_VOICE_TTS_TIMEOUT_SECONDS`, `JARVIS_VOICE_MODEL_LOAD_TIMEOUT_SECONDS`.
 
 Room-specific ASR overrides use `JARVIS_ROOM_AUDIO_ASR_*`; see the [room-audio README](../room-audio/README.md). Warm-up skips oMLX when neither ASR nor direct chat uses it.
@@ -101,6 +105,61 @@ requires an explicit recording/metadata update, not merely a catalogue edit.
 Documentation examples and synthetic test dialogue are not operational canned
 responses. Historical farewells in the departure changelog are labelled as such.
 
+## JARVIS voice (Qwen3-TTS clone)
+
+Since 2026-12-18 all JARVIS speech is a voice clone; the former `jgkawell/jarvis`
+Piper voice, its package and model were removed and there is **no fallback voice**.
+A single LaunchAgent, `com.operation-jarvis.voice-clone-tts`, runs
+`clone_tts_server.py` with `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit` in its
+own Python 3.12 environment under `~/Library/Application Support/JARVIS/voice-clone/`
+(mode `0700`). Every consumer shares it over the owner-only socket `tts.sock`; one
+synthesis runs at a time:
+
+- room servers 8791/8793 (replies, pre-rendering, Watch speech, failure notices);
+- `security/security_tts.py` (camera/doorbell speech and the departure legacy phrase);
+- `render_phrase_banks.py` / `render_arrival_update.py` (pre-recorded announcements).
+
+The reference clip and transcript (`reference.wav`, `reference.txt`) stay in that
+directory and out of Git. The current clip is a ~15 s synthetic JARVIS sample; a
+clean real clip would make the voice more authentic (changing it requires
+re-rendering and re-approving the phrase bank, since its manifest records the
+reference hash).
+
+Output is 22.05 kHz mono 16-bit, loudness-matched to about −19 dBFS active RMS
+with a −1 dBFS peak cap (marginally quieter than the old Piper voice). Logs hold
+timings and character counts only.
+
+Measured on mac-mini-64 (M4 Pro, 64 GB):
+
+| | Alone | While the room LLM decodes |
+|---|---|---|
+| Clone real-time factor | 0.27 | 0.38 |
+| First audio (streamed decode) | ~250 ms | ~350 ms |
+| Room LLM (`Qwen4-35B-A3B-oQ6e-mtp`) | 65 tok/s | 54 tok/s |
+
+The daemon holds about 2 GB idle and peaks around 3.6 GB; with the room LLM loaded
+(37 GB) memory stayed at 32% free with no swap. A typical sentence takes 0.5–2 s,
+and room pre-rendering starts it while the LLM is still writing.
+
+Failure handling: the client rejects a missing or foreign-owned socket, a timeout
+of `min(20 s, 4 s + 0.05 s/char)`, a sample-rate mismatch or an implausible
+duration (dropped words or a runaway decode). Implausible/rejected output is
+retried once; unavailable/timeout errors fail immediately. Room servers pre-render
+the two fixed failure notices once the daemon is up, so a later synthesis failure
+is still announced. launchd restarts a crashed daemon (model load ≈ 15–20 s).
+
+Install or re-provision (does not start services):
+
+```bash
+projects/operation-jarvis/voice/scripts/install-clone-tts.sh \
+  --reference-audio clip.wav --reference-text clip.txt
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.operation-jarvis.voice-clone-tts.plist
+```
+
+To change the reference: rerun the installer, `launchctl kickstart -k
+gui/$(id -u)/com.operation-jarvis.voice-clone-tts`, then re-render and approve a
+new phrase bank. See [PHRASE-BANKS.md](PHRASE-BANKS.md#clone-voice-v5-approval).
+
 ## Tests
 
 From the repository root:
@@ -110,6 +169,7 @@ export PYTHONPATH="$PWD/projects/operation-jarvis/voice"
 .venv/bin/python projects/operation-jarvis/voice/test_asr_backends.py
 .venv/bin/python projects/operation-jarvis/jarvis_shared/test_pi_rpc.py
 .venv/bin/python projects/operation-jarvis/voice/test_voice_pipeline.py
+.venv/bin/python projects/operation-jarvis/voice/test_clone_tts.py
 .venv/bin/python projects/operation-jarvis/room-audio/test_room_audio_interrupt.py
 ```
 

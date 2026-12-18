@@ -1,6 +1,6 @@
-"""Explicit offline build. Cached Piper only; no playback, downloads or activation.
+"""Explicit offline build through the local JARVIS voice-clone daemon; no playback, downloads or activation.
 
-Run with the Operation JARVIS voice Python environment. Output is a new private
+Run with the Operation JARVIS Python environment while the clone daemon is running. Output is a new private
 staging directory. A manifest is published only after all catalogue renders validate.
 Duration/quality exceptions are reported, never auto-approved or time-stretched.
 """
@@ -37,29 +37,26 @@ def build(output):
     from jarvis_shared import env as config
     for file in (operation.parents[1] / '.env', operation / '.env', operation / 'voice/.env'):
         config.load_project_env(file)
-    from voice_pipeline import VoicePipelineConfig
-    from huggingface_hub import hf_hub_download
-    from piper import PiperVoice, SynthesisConfig
-    settings = voice_settings(VoicePipelineConfig())
-    if settings['tts_backend'] != 'piper' or settings['tts_piper_quality'] not in ('high', 'medium'):
+    from voice_pipeline import VoicePipelineConfig, TTS_BACKEND_CLONE
+    import clone_tts_client
+    pipeline_config = VoicePipelineConfig()
+    settings = voice_settings(pipeline_config)
+    if settings['tts_backend'] != TTS_BACKEND_CLONE:
         raise ValueError('unsupported_voice_settings')
-    quality = settings['tts_piper_quality']
-    file = f'en/en_GB/jarvis/{quality}/jarvis-{quality}.onnx'
-    model = Path(hf_hub_download(settings['tts_piper_repo_id'], file, local_files_only=True))
-    model_config = Path(hf_hub_download(settings['tts_piper_repo_id'], file + '.json', local_files_only=True))
-    voice = PiperVoice.load(str(model), config_path=str(model_config))
-    synthesis = SynthesisConfig(
-        length_scale=settings['tts_piper_length_scale'] / settings['tts_speed'],
-        volume=settings['tts_piper_volume'], noise_scale=settings['tts_piper_noise_scale'],
-        noise_w_scale=settings['tts_piper_noise_w_scale'])
+    health = clone_tts_client.health(socket_path=pipeline_config.tts_clone_socket)
+    if (health.get('model') != settings['tts_clone_model']
+            or health.get('sampleRate') != settings['tts_clone_sample_rate']):
+        raise ValueError('clone_daemon_identity_mismatch')
+    clone_identity = {'model': health['model'], 'reference_sha256': health.get('referenceSha256')}
     output = Path(output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     rows = catalogue()
     recordings = {}
     for row in rows:
         path = output / (row['id'] + '.wav')
-        with wave.open(str(path), 'wb') as wav:
-            voice.synthesize_wav(row['text'], wav, syn_config=synthesis)
+        path.write_bytes(clone_tts_client.synthesize(
+            row['text'], socket_path=pipeline_config.tts_clone_socket, timeout=60,
+            expected_rate=settings['tts_clone_sample_rate']))
         path.chmod(0o600)
         data = path.read_bytes()
         info = wav_info(data)
@@ -87,7 +84,7 @@ def build(output):
             issues.append({'id': row['id'], 'text': row['text'], 'seconds': seconds, 'reasons': reasons})
     manifest = {'version': 1, 'reviewed': False, 'catalogue_sha256': digest(encoded(rows)),
         'settings': settings, 'settings_sha256': digest(encoded(settings)),
-        'model_sha256': digest(model.read_bytes()), 'model_config_sha256': digest(model_config.read_bytes()),
+        'clone': clone_identity,
         'limits_seconds': limits, 'recordings': recordings}
     report = {'recordings': len(rows), 'reviewed': False, 'playback_performed': False,
         'baseline_basis': 'same-settings offline canonical renders; not live cached room clips',

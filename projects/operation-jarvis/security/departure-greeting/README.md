@@ -292,7 +292,7 @@ Defaults:
   duplicate/out-of-order samples, or clock discontinuities break continuity.
 - No queued/backfilled greetings or speech past expiry. At most 16 s from the observed door edge to
   voice onset, including the D235's existing 1.5 s leading-silence padding.
-- Pre-generated local Piper/JARVIS phrase; existing approved go2rtc app, identity
+- Pre-generated local JARVIS phrase (cloned voice since 2026-12-18); existing approved go2rtc app, identity
   validation, hub-first device locks, PCMA/8 kHz transport, and 2 s trailing padding.
 - One playback request, no loop, no automatic playback retry.
 
@@ -376,8 +376,8 @@ projects/operation-jarvis/security/.venv-313/bin/python \
 ```
 
 Creates only `com.jarvis.departure-greeting` in the owner's user LaunchAgents. It
-refuses an existing installation, pre-generates the phrase using the already-cached
-voice (no model download), and bootstraps only this new agent. It does not restart
+refuses an existing installation, pre-generates the phrase using the running local
+JARVIS voice-clone daemon (no model download), and bootstraps only this new agent. It does not restart
 other services, alter security settings/recording, or emit a test greeting.
 
 Runtime is owner-only at:

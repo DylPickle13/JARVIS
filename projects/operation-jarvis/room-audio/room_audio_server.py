@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mac-hosted room-audio bridge for Operation JARVIS.
 
-Shared device clients submit audio for ASR, Pi agent responses, and Piper TTS.
+Shared device clients submit audio for ASR, Pi agent responses, and cloned JARVIS-voice TTS.
 Active documented transports are Mac USB PowerConf and camera audio; Raspberry
 Pi ALSA remains a legacy option. Pi RPC denotes agent software, not Pi hardware.
 Historical channel defaults are retained to preserve conversation identity.
@@ -312,6 +312,7 @@ class RoomAudioBridge:
         self._ack_lock = threading.Lock()
         self._ack_audio_b64: str | None = None
         self._wake_ack_audio_b64: str | None = None
+        self._failure_notice_audio_b64: dict[str, str] = {}
         self._followups = WakeFollowups()
         self._model = model
         self._thinking = thinking
@@ -327,6 +328,10 @@ class RoomAudioBridge:
     @property
     def asr_status(self) -> dict[str, Any]:
         return self._pipeline.asr_status()
+
+    def tts_status(self) -> dict[str, Any]:
+        status = getattr(self._pipeline, 'tts_status', None)
+        return status() if callable(status) else {}
 
     def warm_up(self) -> None:
         self._wake_verifier.warm_up()
@@ -462,6 +467,24 @@ class RoomAudioBridge:
                 and (getattr(self, '_phrase_banks', None) is None
                      or PROCESSING_ACK_TEXT != voice_lines.PROCESSING_ACK)):
             self._synthesize_processing_ack()
+
+    def _failure_notice_b64(self, text: str) -> str:
+        cached = getattr(self, '_failure_notice_audio_b64', {}).get(text)
+        if cached:
+            return cached
+        notice_path = self._pipeline.synthesize_notice(text)
+        try:
+            return base64.b64encode(combine_wavs([notice_path])).decode("ascii")
+        finally:
+            notice_path.unlink(missing_ok=True)
+
+    def warm_failure_notices(self) -> None:
+        """Pre-render fixed failure notices once the voice daemon is up, so they
+        remain speakable if synthesis later fails. There is no second voice."""
+        self._pipeline._check_clone_tts()
+        for text in (voice_lines.REQUEST_FAILURE, voice_lines.RENDER_FAILURE):
+            if text not in self._failure_notice_audio_b64:
+                self._failure_notice_audio_b64[text] = self._failure_notice_b64(text)
 
     def synthesize_greeting(self, *, arrival: bool = False, request_key: str = '') -> dict[str, Any]:
         greeting_text = select_room_greeting(arrival=arrival)
@@ -693,13 +716,9 @@ class RoomAudioBridge:
                 LOGGER.exception("Room audio async turn failed: %s", turn_id)
                 error_audio_b64 = ""
                 try:
-                    notice_path = self._pipeline.synthesize_notice(
+                    error_audio_b64 = self._failure_notice_b64(
                         voice_lines.RENDER_FAILURE if reply_ready else voice_lines.REQUEST_FAILURE
                     )
-                    try:
-                        error_audio_b64 = base64.b64encode(combine_wavs([notice_path])).decode("ascii")
-                    finally:
-                        notice_path.unlink(missing_ok=True)
                 except Exception:
                     LOGGER.warning("Failed to synthesize room-audio error notice", exc_info=True)
                 response = {
@@ -1163,6 +1182,7 @@ class RoomAudioHandler(BaseHTTPRequestHandler):
                 "asr": self.server.bridge.asr_status,
                 "ttsLeadingSilenceMs": DEFAULT_TTS_LEADING_SILENCE_MS,
                 "ttsPrerenderEnabled": getattr(self.server.bridge, '_tts_prerender_enabled', False),
+                "tts": self.server.bridge.tts_status(),
                 "processingAckEnabled": PROCESSING_ACK_ENABLED,
                 "processingAckText": PROCESSING_ACK_TEXT if PROCESSING_ACK_ENABLED else "",
                 "greetingSupported": False,
@@ -1401,6 +1421,14 @@ def _serve(args: argparse.Namespace) -> int:
     if args.warm_up:
         LOGGER.info("Warming up room-audio pipeline...")
         bridge.warm_up()
+
+    def _warm_failure_notices() -> None:
+        try:
+            bridge.warm_failure_notices()
+        except Exception:
+            LOGGER.warning("Failed to pre-render room-audio failure notices", exc_info=True)
+
+    threading.Thread(target=_warm_failure_notices, name="room-audio-failure-notices", daemon=True).start()
     server = RoomAudioHTTPServer((args.host, args.port), RoomAudioHandler)
     server.bridge = bridge
     server.token = args.token.strip()

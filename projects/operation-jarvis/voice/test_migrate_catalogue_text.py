@@ -16,7 +16,7 @@ def make_db(path, catalogue_hash):
         db.executemany('INSERT INTO bags VALUES(?,?,?,?)', [
             ('arrival', catalogue_hash, '["arrival-dry-01"]', 'arrival-straight-01'),
             ('departure', catalogue_hash, '["departure-straight-03"]', 'departure-straight-01'),
-            ('wake', catalogue_hash, '[]', 'wake-dry-02')])
+            ('wake', catalogue_hash, '[]', 'wake-straight-01')])
         db.execute('INSERT INTO claims VALUES(?,?,?)', ('departure', 'existing', 123))
 
 
@@ -38,7 +38,7 @@ class TextMigrationTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT * FROM bags ORDER BY event').fetchall(), [
                     ('arrival', digest(encoded(self.new)), '["arrival-dry-01"]', 'arrival-straight-01'),
                     ('departure', digest(encoded(self.new)), '["departure-straight-03"]', 'departure-straight-01'),
-                    ('wake', digest(encoded(self.new)), '[]', 'wake-dry-02')])
+                    ('wake', digest(encoded(self.new)), '[]', 'wake-straight-01')])
                 self.assertEqual(db.execute('SELECT * FROM claims').fetchall(), [('departure', 'existing', 123)])
             with self.assertRaises(ValueError):
                 migrate(path, self.old, self.new)

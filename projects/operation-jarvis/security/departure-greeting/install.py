@@ -45,7 +45,7 @@ def install():
         raise runtime.TrialError('outdoor_doorbell_required')
     pins = recovery.validate_pins(runtime.read_json(args.identity_pins))
     runtime.save_json(root / 'sensor-identity.json', pins)
-    # Offline synthesis only: cached model; never contacts/plays on a camera.
+    # Offline synthesis via the local JARVIS voice daemon; never contacts/plays on a camera.
     text = root / 'phrase.txt'
     text.write_text(runtime.PHRASE, encoding='utf-8')
     try:

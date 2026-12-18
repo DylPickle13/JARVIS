@@ -7,7 +7,7 @@ This directory connects JARVIS to household plugs, air purifiers, speakers, secu
 - **[jarvisd](jarvisd/):** shared control backend on port `8790` for health, state, services, job results, and allowlisted device commands. Network allowlisting and token authentication are separate modes.
 - **terminald:** mobile terminal relay on port `8792`, restricted to the protected `jarvis-mobile` tmux sessions.
 - **[Pi Desk](pi-desk/):** lightweight terminal workspace for the ten Mac-hosted Pi sessions on mac-mini-64: session grid, live session status, three-pane groups, and recovery.
-- **[Room audio](room-audio/):** Mac USB PowerConf and camera capture/playback with Apple SpeechTranscriber for ordinary turns, DictationTranscriber for busy-only `stop`, Pi RPC, and Piper speech. Servers use ports `8791` and `8793`; Raspberry Pi audio hardware is retired.
+- **[Room audio](room-audio/):** Mac USB PowerConf and camera capture/playback with Apple SpeechTranscriber for ordinary turns, DictationTranscriber for busy-only `stop`, Pi RPC, and the cloned JARVIS voice. Servers use ports `8791` and `8793`; Raspberry Pi audio hardware is retired.
 - **Apple apps:** iPhone and Watch; iPhone has Neural Core/Open JARVIS widgets, while Watch also has Talk to JARVIS.
 - **Smart plugs:** local TP-Link Kasa control through a fixed plug catalogue.
 - **Security:** reviewed CLI source in `security/`, with private credentials/inventory/media kept ignored. jarvisd exposes token-protected on-demand status only. Pi tools add local reads and explicit Tapo cloud automation management; writes are gated by revision checks and readback verification.
@@ -34,7 +34,7 @@ projects/operation-jarvis/
 ├── room-audio/                 # Mac-hosted room conversations and audio endpoints
 ├── smart-plug/                 # local Kasa adapter and private catalogue
 ├── security/                   # reviewed CLI source; private runtime/config ignored
-├── voice/                      # neutral ASR/Pi RPC/Piper voice pipeline
+├── voice/                      # neutral ASR/Pi RPC pipeline + JARVIS voice-clone daemon
 ├── jarvis.py                   # closed Operation JARVIS CLI implementation
 └── jarvis-cli                  # stable executable wrapper
 ```

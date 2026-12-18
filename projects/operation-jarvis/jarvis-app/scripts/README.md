@@ -73,7 +73,7 @@ once with `xcodebuild -downloadComponent MetalToolchain` if needed.
   pastes a Siri prompt and its Return in one ordered buffer. Build 54 adds a
   response-ID-matched `/v1/terminal/speech` relay: terminald reads only the
   current PID/tmux-bound extension marker, sends its private final text to the
-  loopback room-audio Piper endpoint, and returns the WAV without exposing text
+  loopback room-audio JARVIS-voice endpoint, and returns the WAV without exposing text
   in terminal frames. Its lazy shared frame sampler preserves the 100-millisecond
   cadence while batching metadata and ANSI capture into one read-only tmux
   invocation; concurrent long polls share samples, and confirmed input triggers

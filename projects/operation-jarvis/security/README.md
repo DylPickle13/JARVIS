@@ -7,7 +7,7 @@ adapter also manages app shortcuts/automations. Supported models describe code c
 an installed-device inventory or a claim that a home is secure**.
 
 The core CLI and its tests are `security_cli.py` and `test_security_cli.py`.
-C230 and D235 speaker audio is implemented in `security_audio.py`, with a local Piper
+C230 and D235 speaker audio is implemented in `security_audio.py`, with a cloned
 JARVIS voice worker in `security_tts.py` and offline tests in
 `test_security_audio.py`. See [speaker audio commands](CLI.md#camera-and-doorbell-speaker-audio)
 for full-length speech/files, gain, looping, status and stop.

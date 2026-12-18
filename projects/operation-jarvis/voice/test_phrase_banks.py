@@ -1,4 +1,4 @@
-"""Offline fixtures and regressions. No Piper/model/network/speaker operations."""
+"""Offline fixtures and regressions. No voice model/network/speaker operations."""
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import closing
 import io
@@ -48,7 +48,7 @@ def save_manifest(root, manifest):
 def process_reservations(directory, pin, database, start):
     bundle = banks.Bundle(directory, pin)
     selector = banks.Selector(database)
-    return [selector.reserve(bundle, 'wake', str(n)).id for n in range(start, start + 12)]
+    return [selector.reserve(bundle, 'arrival', str(n)).id for n in range(start, start + 6)]
 
 
 class BankTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class BankTests(unittest.TestCase):
         draft = banks.CATALOGUE.with_name('PHRASE-BANKS-DRAFT.md').read_text()
         for row in rows:
             self.assertIn(row['text'], draft)
-        self.assertEqual(len(rows), 72)
+        self.assertEqual(len(rows), 26)
         import voice_lines
         for event, text in [('wake', voice_lines.WAKE_ACK), ('processing', voice_lines.PROCESSING_ACK),
                             ('arrival', 'Welcome back, sir. The keyboard was getting complacent.'), ('departure', 'Make good choices, sir. Or at least memorable ones.')]:
@@ -82,33 +82,34 @@ class BankTests(unittest.TestCase):
                 ids = [self.selector.reserve(self.bundle, event, f'{cycle}:{n}').id for n in range(count)]
                 self.assertEqual(len(set(ids)), count)
                 self.assertEqual(sum(styles[item] == 'dry' for item in ids),
-                                 count if event in ('arrival', 'departure') else count // 2)
-                self.assertNotEqual(ids[0], previous)
+                                 banks.STYLE_COUNTS[event].get('dry', 0))
+                if count > 1:
+                    self.assertNotEqual(ids[0], previous)
                 previous = ids[-1]
 
     def test_progress_survives_new_instances_and_deduplicates(self):
-        first = self.selector.reserve(self.bundle, 'wake', 'same-event')
+        first = self.selector.reserve(self.bundle, 'arrival', 'same-event')
         restored = banks.Selector(self.db)
-        self.assertIsNone(restored.reserve(self.bundle, 'wake', 'same-event'))
-        rest = [restored.reserve(self.bundle, 'wake', str(n)).id for n in range(23)]
+        self.assertIsNone(restored.reserve(self.bundle, 'arrival', 'same-event'))
+        rest = [restored.reserve(self.bundle, 'arrival', str(n)).id for n in range(11)]
         self.assertNotIn(first.id, rest)
-        self.assertEqual(len(set(rest)), 23)
+        self.assertEqual(len(set(rest)), 11)
 
     def test_concurrent_rooms_consume_one_shared_bag(self):
         other = banks.Selector(self.db)
         def choose(n):
             selector = self.selector if n % 2 else other
-            return selector.reserve(self.bundle, 'processing', str(n)).id
+            return selector.reserve(self.bundle, 'departure', str(n)).id
         with ThreadPoolExecutor(max_workers=4) as workers:
-            chosen = list(workers.map(choose, range(24)))
-        self.assertEqual(len(set(chosen)), 24)
+            chosen = list(workers.map(choose, range(12)))
+        self.assertEqual(len(set(chosen)), 12)
 
     def test_independent_processes_share_one_cycle(self):
         with ProcessPoolExecutor(max_workers=2) as workers:
             futures = [workers.submit(process_reservations, self.assets, self.pin, self.db, start)
-                       for start in (0, 12)]
+                       for start in (0, 6)]
             selected = [item for future in futures for item in future.result(timeout=15)]
-        self.assertEqual(len(set(selected)), 24)
+        self.assertEqual(len(set(selected)), 12)
 
     def test_same_key_concurrently_is_reserved_once(self):
         with ThreadPoolExecutor(max_workers=4) as workers:
@@ -137,7 +138,7 @@ class BankTests(unittest.TestCase):
     def test_asset_symlinks_rejected(self):
         path = self.assets / 'wake-straight-01.wav'
         path.unlink()
-        path.symlink_to(self.assets / 'wake-straight-02.wav')
+        path.symlink_to(self.assets / 'arrival-dry-01.wav')
         with self.assertRaises(OSError): banks.Bundle(self.assets, self.pin)
 
     def test_manifest_pin_review_and_settings_enforced(self):
@@ -210,14 +211,14 @@ class BankTests(unittest.TestCase):
             self.assertIsNone(banks.room_banks_from_env(SimpleNamespace()))
         selector.assert_not_called()
 
-    def test_fixed_events_use_canonical_default_and_preserve_bag(self):
-        before = self.selector.reserve(self.bundle, 'wake', 'rotating-0').id
+    def test_fixed_events_use_canonical_default_and_leave_bag_untouched(self):
         for n in range(30):
             clip = self.selector.reserve(self.bundle, 'wake', f'fixed-{n}', fixed=True)
             self.assertEqual(clip.id, 'wake-straight-01')
         self.assertIsNone(self.selector.reserve(self.bundle, 'wake', 'fixed-0', fixed=True))
-        rest = [self.selector.reserve(self.bundle, 'wake', f'rotating-{n}').id for n in range(1, 24)]
-        self.assertEqual(len(set(rest + [before])), 24)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM bags WHERE event='wake'").fetchone())
+        self.assertEqual(self.selector.reserve(self.bundle, 'wake', 'rotating').id, 'wake-straight-01')
         with self.assertRaises(banks.BankError):
             self.selector.reserve(self.bundle, 'arrival', 'fixed-arrival', fixed=True)
 
@@ -237,6 +238,36 @@ class BankTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'JARVIS_ROOM_PHRASE_BANK_FIXED_EVENTS': 'wake,arrival'}), \
              self.assertRaises(banks.BankError):
             banks.fixed_events_from_env()
+
+
+class ApprovalTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / 'staged'
+        _pin, manifest = fixture_bundle(self.root, seconds=0.25)
+        manifest['reviewed'] = False
+        save_manifest(self.root, manifest)
+
+    def test_approval_sets_measured_limits_and_validates(self):
+        import approve_phrase_bank
+        pin, limits = approve_phrase_bank.approve(self.root, 'owner instruction (test)')
+        self.assertEqual(limits, dict.fromkeys(banks.COUNTS, 0.25))
+        bundle = banks.Bundle(self.root, pin)
+        self.assertEqual(len(bundle.clips), 26)
+        manifest = json.loads((self.root / 'manifest.json').read_text())
+        self.assertEqual(manifest['approval']['basis'], 'owner instruction (test)')
+        self.assertFalse(manifest['approval']['auditioned'])
+        with self.assertRaises(banks.BankError):
+            approve_phrase_bank.approve(self.root, 'again')
+
+    def test_approval_requires_basis_and_departure_cap(self):
+        import approve_phrase_bank
+        with self.assertRaises(banks.BankError):
+            approve_phrase_bank.approve(self.root, '  ')
+        with mock.patch.object(approve_phrase_bank, 'DEPARTURE_HARD_CAP_SECONDS', 0.1), \
+                self.assertRaisesRegex(banks.BankError, 'departure_exceeds_hard_cap'):
+            approve_phrase_bank.approve(self.root, 'owner instruction (test)')
 
 
 if __name__ == '__main__':

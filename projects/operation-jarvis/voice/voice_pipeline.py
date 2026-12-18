@@ -10,7 +10,6 @@ import sys
 import tempfile
 import threading
 import time
-import unicodedata
 import uuid
 import wave
 from dataclasses import dataclass, field
@@ -18,8 +17,6 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote
 
-from huggingface_hub import hf_hub_download
-from piper import PiperVoice, SynthesisConfig
 import requests
 
 _OPERATION_ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +25,7 @@ if str(_OPERATION_ROOT) not in sys.path:
 
 from jarvis_shared import env as config  # noqa: E402
 import asr_backends  # noqa: E402
+import clone_tts_client  # noqa: E402
 import voice_lines
 
 LOGGER = config.get_logger("operation_jarvis.voice.pipeline")
@@ -74,19 +72,14 @@ DEFAULT_VOICE_APPLE_ASR_CONTEXTUAL_STRINGS = (
     "family room speakers,Air Purifier"
 )
 DEFAULT_VOICE_LLM_MODEL = "Qwen3.5-9B-4bit"
-DEFAULT_VOICE_TTS_BACKEND = "piper"
-DEFAULT_VOICE_TTS_PIPER_REPO_ID = "jgkawell/jarvis"
-DEFAULT_VOICE_TTS_PIPER_QUALITY = "high"
-PIPER_JARVIS_MODEL_PATHS = {
-    "medium": (
-        "en/en_GB/jarvis/medium/jarvis-medium.onnx",
-        "en/en_GB/jarvis/medium/jarvis-medium.onnx.json",
-    ),
-    "high": (
-        "en/en_GB/jarvis/high/jarvis-high.onnx",
-        "en/en_GB/jarvis/high/jarvis-high.onnx.json",
-    ),
-}
+# The only TTS backend: the local Qwen3-TTS JARVIS voice clone served by
+# clone_tts_server.py. There is deliberately no second voice to fall back to.
+TTS_BACKEND_CLONE = "qwen3-clone"
+DEFAULT_VOICE_TTS_BACKEND = TTS_BACKEND_CLONE
+SUPPORTED_TTS_BACKENDS = (TTS_BACKEND_CLONE,)
+# Sampling can occasionally drop or run on words; such output is rejected by the
+# client and retried once. Unavailable/timeout errors are not retried.
+CLONE_TTS_RETRYABLE_ERRORS = ("clone_tts_implausible_duration", "clone_tts_rejected")
 DEFAULT_VOICE_SYSTEM_PROMPT = (
     "You are JARVIS in a live voice call, and you should talk like him. "
     "Reply naturally for spoken audio. Keep responses concise. Usually one or two short sentences. "
@@ -168,37 +161,6 @@ def _bounded_tts_chunks(text: str, maximum_chars: int) -> list[str]:
     return chunks
 
 
-def _sanitize_text_for_piper_retry(text: str) -> str:
-    """Conservative fallback for Piper segments with awkward Unicode/markup.
-
-    Piper usually handles normal punctuation, but occasional generated strings
-    can make synthesis fail before a WAV header is written. Retry with plain
-    ASCII-ish prose rather than losing the entire room-audio response.
-    """
-    replacements = {
-        "—": ", ",
-        "–": "-",
-        "−": "-",
-        "“": '"',
-        "”": '"',
-        "‘": "'",
-        "’": "'",
-        "…": "...",
-        "•": ", ",
-        "→": " to ",
-        "←": " from ",
-        "×": " by ",
-        "&": " and ",
-    }
-    for old, new in replacements.items():
-        text = text.replace(old, new)
-    text = unicodedata.normalize("NFKD", text)
-    text = text.encode("ascii", "ignore").decode("ascii")
-    text = re.sub(r"[^A-Za-z0-9 .,;:!?$%()'\"/+-]+", " ", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
-
-
 def _env_bool(name: str, default: bool) -> bool:
     raw_default = "1" if default else "0"
     return config.get_str_env(name, raw_default).lower() not in {"0", "false", "no", "off"}
@@ -266,13 +228,12 @@ class VoicePipelineConfig:
     llm_history_turns: int = field(default_factory=lambda: config.get_int_env("JARVIS_VOICE_HISTORY_TURNS", 4, minimum=0))
     llm_disable_thinking: bool = field(default_factory=lambda: _env_bool("JARVIS_VOICE_LLM_DISABLE_THINKING", True))
     tts_backend: str = field(default_factory=lambda: config.get_str_env("JARVIS_VOICE_TTS_BACKEND", DEFAULT_VOICE_TTS_BACKEND).lower())
-    tts_speed: float = field(default_factory=lambda: config.get_float_env("JARVIS_VOICE_TTS_SPEED", 1.0, minimum=0.25))
-    tts_piper_repo_id: str = field(default_factory=lambda: config.get_str_env("JARVIS_VOICE_TTS_PIPER_REPO_ID", DEFAULT_VOICE_TTS_PIPER_REPO_ID))
-    tts_piper_quality: str = field(default_factory=lambda: config.get_str_env("JARVIS_VOICE_TTS_PIPER_QUALITY", DEFAULT_VOICE_TTS_PIPER_QUALITY).lower())
-    tts_piper_length_scale: float = field(default_factory=lambda: config.get_float_env("JARVIS_VOICE_TTS_PIPER_LENGTH_SCALE", 1.15, minimum=0.1))
-    tts_piper_volume: float = field(default_factory=lambda: config.get_float_env("JARVIS_VOICE_TTS_PIPER_VOLUME", 0.95, minimum=0.0))
-    tts_piper_noise_scale: float = field(default_factory=lambda: config.get_float_env("JARVIS_VOICE_TTS_PIPER_NOISE_SCALE", 0.55, minimum=0.0))
-    tts_piper_noise_w_scale: float = field(default_factory=lambda: config.get_float_env("JARVIS_VOICE_TTS_PIPER_NOISE_W_SCALE", 0.70, minimum=0.0))
+    tts_clone_socket: str = field(default_factory=lambda: config.get_str_env("JARVIS_VOICE_TTS_CLONE_SOCKET", str(clone_tts_client.DEFAULT_SOCKET)))
+    tts_clone_model: str = field(default_factory=lambda: config.get_str_env("JARVIS_VOICE_TTS_CLONE_MODEL", clone_tts_client.DEFAULT_MODEL))
+    tts_clone_voice: str = field(default_factory=lambda: config.get_str_env("JARVIS_VOICE_TTS_CLONE_VOICE", "jarvis-reference-v1"))
+    tts_clone_timeout_seconds: float = field(default_factory=lambda: config.get_float_env("JARVIS_VOICE_TTS_CLONE_TIMEOUT_SECONDS", 20.0, minimum=1.0))
+    tts_clone_startup_wait_seconds: float = field(default_factory=lambda: config.get_float_env("JARVIS_VOICE_TTS_CLONE_STARTUP_WAIT_SECONDS", 45.0, minimum=0.0))
+    tts_clone_sample_rate: int = field(default_factory=lambda: config.get_int_env("JARVIS_VOICE_TTS_CLONE_SAMPLE_RATE", 22050, minimum=8000))
     processing_ack_enabled: bool = field(default_factory=lambda: _env_bool("JARVIS_VOICE_PROCESSING_ACK_ENABLED", True))
     processing_ack_text: str = field(default_factory=lambda: config.get_str_env("JARVIS_VOICE_PROCESSING_ACK_TEXT", voice_lines.PROCESSING_ACK))
     stream_tts: bool = field(default_factory=lambda: _env_bool("JARVIS_VOICE_STREAM_TTS", True))
@@ -328,9 +289,8 @@ class VoicePipeline:
         self._active_llm_response_lock = threading.Lock()
         # Opt-in room adapter only; ordinary answers/Watch speech are unaffected.
         self.processing_ack_provider: Callable[[str], Path | None] | None = None
-        self._piper_voice: PiperVoice | None = None
-        self._piper_voice_key: tuple[str, str] | None = None
-        self._piper_lock = threading.RLock()
+        self._clone_lock = threading.Lock()
+        self._clone_stats: dict[str, Any] = {"segments": 0, "retries": 0, "failures": 0, "lastError": ""}
         self._asr_status_lock = threading.Lock()
         self._asr_status_cached_at = 0.0
         self._asr_status_cache: dict[str, Any] = {}
@@ -403,7 +363,18 @@ class VoicePipeline:
 
     @property
     def streams_tts_while_llm_generates(self) -> bool:
-        return self.config.stream_tts and self.config.tts_backend == "piper"
+        return self.config.stream_tts and self.config.tts_backend in SUPPORTED_TTS_BACKENDS
+
+    def tts_status(self) -> dict[str, Any]:
+        """Cheap health summary; never contacts the clone daemon."""
+        with self._clone_lock:
+            return {
+                "backend": self.config.tts_backend,
+                "cloneModel": self.config.tts_clone_model,
+                "cloneVoice": self.config.tts_clone_voice,
+                "sampleRate": self.config.tts_clone_sample_rate,
+                **self._clone_stats,
+            }
 
     def asr_status(self) -> dict[str, Any]:
         with self._asr_status_lock:
@@ -482,6 +453,7 @@ class VoicePipeline:
     def warm_up(self) -> None:
         """Validate configured ASR/LLM stages and the selected TTS backend."""
         self._validate_tts_backend()
+        self._check_clone_tts()
         self._warm_apple_asr_backends()
         LOGGER.info(
             "Voice pipeline: asr=%s fallback=%s interrupt_asr=%s interrupt_fallback=%s "
@@ -493,7 +465,7 @@ class VoicePipeline:
             "pi_rpc" if self.response_callback is not None else "omlx_chat",
             self.config.llm_model if self.response_callback is None else "n/a",
             self.config.tts_backend,
-            f"{self.config.tts_piper_repo_id}:{self.config.tts_piper_quality}",
+            f"{self.config.tts_clone_model}:{self.config.tts_clone_voice}",
         )
 
         configured_models = self.configured_models
@@ -1348,94 +1320,63 @@ class VoicePipeline:
             else:
                 self._history.clear()
 
+    def _check_clone_tts(self) -> None:
+        """Start-up probe. Non-fatal so ASR/status still start, but speech fails
+        until the daemon is up. At login launchd starts this server and the daemon
+        together, so wait briefly for the model to load.
+        """
+        deadline = time.monotonic() + self.config.tts_clone_startup_wait_seconds
+        while True:
+            try:
+                health = clone_tts_client.health(socket_path=self.config.tts_clone_socket)
+                LOGGER.info("Clone TTS daemon ready: model=%s sampleRate=%s", health.get("model"), health.get("sampleRate"))
+                return
+            except clone_tts_client.CloneTTSError as exc:
+                if time.monotonic() >= deadline:
+                    LOGGER.error("Clone TTS daemon unavailable at start-up (%s); speech will fail until it is running", exc)
+                    return
+            time.sleep(1.0)
+
     def _synthesize_segment(self, text: str) -> Path:
         self._validate_tts_backend()
-        try:
-            return self._synthesize_segment_piper(text)
-        except Exception:
-            retry_text = _sanitize_text_for_piper_retry(text)
-            if retry_text and retry_text != text:
-                LOGGER.warning("Piper TTS segment failed; retrying with conservative text sanitization", exc_info=True)
-                return self._synthesize_segment_piper(retry_text)
-            raise
-
-    def _validate_tts_backend(self) -> None:
-        if self.config.tts_backend != "piper":
-            raise VoicePipelineError(
-                f"Unsupported JARVIS_VOICE_TTS_BACKEND={self.config.tts_backend!r}; use 'piper'."
-            )
-        if self.config.tts_piper_quality not in PIPER_JARVIS_MODEL_PATHS:
-            valid = ", ".join(sorted(PIPER_JARVIS_MODEL_PATHS))
-            raise VoicePipelineError(
-                f"Unsupported JARVIS_VOICE_TTS_PIPER_QUALITY={self.config.tts_piper_quality!r}; use one of: {valid}."
-            )
-        self._load_piper_voice()
-
-    def _load_piper_voice(self) -> PiperVoice:
-        quality = self.config.tts_piper_quality
-        if quality not in PIPER_JARVIS_MODEL_PATHS:
-            valid = ", ".join(sorted(PIPER_JARVIS_MODEL_PATHS))
-            raise VoicePipelineError(
-                f"Unsupported JARVIS_VOICE_TTS_PIPER_QUALITY={quality!r}; use one of: {valid}."
-            )
-        key = (self.config.tts_piper_repo_id, quality)
-        with self._piper_lock:
-            if self._piper_voice is not None and self._piper_voice_key == key:
-                return self._piper_voice
-            model_file, config_file = PIPER_JARVIS_MODEL_PATHS[quality]
+        for attempt in (1, 2):
             try:
-                LOGGER.info(
-                    "Loading Piper JARVIS TTS voice: repo=%s quality=%s",
-                    self.config.tts_piper_repo_id,
-                    quality,
-                )
-                model_path = hf_hub_download(repo_id=self.config.tts_piper_repo_id, filename=model_file)
-                config_path = hf_hub_download(repo_id=self.config.tts_piper_repo_id, filename=config_file)
-                voice = PiperVoice.load(model_path, config_path=config_path)
-            except Exception as exc:
-                raise VoicePipelineError(f"Failed to load Piper JARVIS TTS model: {exc}") from exc
-            self._piper_voice = voice
-            self._piper_voice_key = key
-            return voice
+                path = self._synthesize_segment_clone(text)
+                with self._clone_lock:
+                    self._clone_stats["segments"] += 1
+                return path
+            except clone_tts_client.CloneTTSError as exc:
+                reason = str(exc)[:120]
+                with self._clone_lock:
+                    self._clone_stats["lastError"] = reason
+                    if attempt == 1 and reason.startswith(CLONE_TTS_RETRYABLE_ERRORS):
+                        self._clone_stats["retries"] += 1
+                        LOGGER.warning("Clone TTS segment rejected (%s); retrying once", reason)
+                        continue
+                    self._clone_stats["failures"] += 1
+                raise VoicePipelineError(f"JARVIS voice synthesis failed: {reason}") from exc
+        raise AssertionError("unreachable")
 
-    def _synthesize_segment_piper(self, text: str) -> Path:
-        handle = tempfile.NamedTemporaryFile(delete=False, suffix=".wav", prefix="jarvis_voice_piper_")
+    def _synthesize_segment_clone(self, text: str) -> Path:
+        timeout = min(self.config.tts_clone_timeout_seconds, 4.0 + len(text) * 0.05)
+        data = clone_tts_client.synthesize(text, socket_path=self.config.tts_clone_socket,
+                                           timeout=timeout, expected_rate=self.config.tts_clone_sample_rate)
+        handle = tempfile.NamedTemporaryFile(delete=False, suffix=".wav", prefix="jarvis_voice_clone_")
         path = Path(handle.name).resolve()
-        handle.close()
-        syn_config = SynthesisConfig(
-            length_scale=self.config.tts_piper_length_scale / max(self.config.tts_speed, 0.01),
-            volume=self.config.tts_piper_volume,
-            noise_scale=self.config.tts_piper_noise_scale,
-            noise_w_scale=self.config.tts_piper_noise_w_scale,
-        )
         try:
-            # PiperVoice synthesis is kept under the same lock as model loading to
-            # avoid sharing a voice instance across concurrent synthesis calls.
-            with self._piper_lock:
-                voice = self._load_piper_voice()
-                wav_file = wave.open(str(path), "wb")
-                synth_error: BaseException | None = None
-                try:
-                    voice.synthesize_wav(text, wav_file, syn_config=syn_config)
-                except BaseException as exc:
-                    synth_error = exc
-                    raise
-                finally:
-                    try:
-                        wav_file.close()
-                    except Exception:
-                        # If Piper failed before writing a WAV header, wave.close()
-                        # raises "# channels not specified" and masks the real
-                        # synthesis exception. Preserve the original failure.
-                        if synth_error is None:
-                            raise
-                        LOGGER.debug("Ignoring WAV close error after Piper synthesis failure", exc_info=True)
-            if not path.exists() or path.stat().st_size <= 44:
-                raise VoicePipelineNoOutputError("Piper JARVIS TTS produced no playable WAV audio.")
-            return path
-        except Exception:
+            with handle:
+                handle.write(data)
+        except BaseException:
             path.unlink(missing_ok=True)
             raise
+        return path
+
+    def _validate_tts_backend(self) -> None:
+        if self.config.tts_backend not in SUPPORTED_TTS_BACKENDS:
+            raise VoicePipelineError(
+                f"Unsupported JARVIS_VOICE_TTS_BACKEND={self.config.tts_backend!r}; "
+                f"use {TTS_BACKEND_CLONE!r}."
+            )
 
     def _split_for_tts(self, text: str) -> list[str]:
         text = " ".join(text.split()).strip()

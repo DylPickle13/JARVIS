@@ -2,13 +2,40 @@
 
 Implementation is **opt-in**. The owner approved all 84 texts and the measured
 recording lengths, including the 38 initially flagged clips, for staged deployment.
-The current 72 texts in
+The current 26 texts in
 `phrase_catalogue.json` match the owner-approved `PHRASE-BANKS-DRAFT.md`:
-24 wake, 24 processing (including steering), 12 arrival, 12 departure.
-Arrival and departure cycles are entirely dry humour; other events remain half
-straight and half dry humour. Arrival v2 retains stable IDs (including historical `straight`
+1 wake ("Yes sir?"), 1 processing ("Generating your response, sir.", also used for
+steering), 12 arrival, 12 departure. Arrival and departure cycles are entirely dry
+humour. The other 46 wake/processing variations were retired on 2026-12-18. Arrival v2 retains stable IDs (including historical `straight`
 IDs) to preserve shuffle progress. This is not
 live model-generated wording. Fixed errors and ordinary responses are excluded.
+
+## Live wake/processing only (v6)
+
+On 2026-12-18 the owner asked to delete every wake/processing recording except
+the two live lines. `approved-v6-qwen3-clone` holds 26 clips copied unchanged
+from v5 (the owner had been given every v5 clip to listen to). The catalogue,
+`COUNTS` and `STYLE_COUNTS` now have one `straight` line each for wake and
+processing. `migrate_live_acks_only.py` rebound the arrival/departure bags
+(progress kept), dropped the wake/processing bags and kept all 61 claims, with
+the farewell watcher paused (SIGSTOP/SIGCONT) and a private selector backup
+taken first. Both room servers and the farewell pin use v6; v5 was deleted.
+Approved ceilings: wake 0.56 s, processing 2.00 s, arrival 3.28 s, departure 3.12 s.
+
+## Clone voice v5 approval
+
+On 2026-12-18 the owner instructed that Piper be removed entirely and every
+pre-recorded line be voiced by the Qwen3-TTS JARVIS clone. `approved-v5-qwen3-clone`
+re-renders all 72 catalogue texts unchanged (same IDs, so shuffle progress and
+claims carry over without migration). Approval ran `approve_phrase_bank.py` with
+that instruction as its basis; the clips were **not auditioned**. Automated checks:
+72/72 transcribed to their text by Apple Speech (two differed only in hyphenation),
+no clipping. Measured ceilings: wake 2.80 s, processing 2.88 s, arrival 3.28 s,
+departure 3.12 s (within the 4.5 s hard cap). Wake/processing stay pinned to their
+`straight-01` lines. Both room servers and the farewell pin used this bundle until v6;
+the departure legacy `phrase.wav`/`phrase.json` were re-rendered in the clone voice.
+The Piper-era `approved-v4` bundle, the doorbell's `previous-phrase.wav`/`.json`
+and terminald's cached Watch speech WAVs were deleted at the owner's request.
 
 ## Arrival/departure v4 approval
 
@@ -78,12 +105,14 @@ All 83 existing claims were preserved. No household audio was played for testing
 
 ## Assets and selection
 
-- `render_phrase_banks.py` uses the existing voice configuration and locally cached
-  Piper model only. It does not initialize a voice session, download, play audio,
-  change runtime configuration, or restart a service. Output must be a new directory.
+- `render_phrase_banks.py` renders through the running JARVIS voice-clone daemon
+  (it refuses a daemon whose model/sample rate differ from the configuration). It
+  does not initialize a voice session, download, play audio, change runtime
+  configuration, or restart a service. Output must be a new directory.
 - Raw WAVs have no route padding. Manifest entries bind stable ID, exact approved
-  text, WAV SHA-256, duration, format, quality checks, and voice-settings fingerprint.
-  Model and model-config hashes are recorded as provenance.
+  text, WAV SHA-256, duration, format, quality checks, and voice-settings fingerprint
+  (backend, clone model, voice label, sample rate). The clone model and reference-clip
+  hash are recorded as provenance (`clone`).
 - A bundle is usable only with an exact manifest hash, `reviewed: true`, all expected
   entries, valid private files, and per-event duration limits. Room voice settings
   must match the render settings. A corrupt/missing enabled bundle fails startup;
@@ -220,6 +249,8 @@ thread/process concurrency, duplicates, bounded contention, silent warm-up/statu
 room switches, matching text/audio, disposable copies, steering cancellation,
 arrival deduplication and protected farewell proof/deadline/unknown outcomes.
 All inference, sessions and household playback in integration tests are mocked.
+`test_migrate_live_acks_only.py` covers the v6 selector migration; `test_phrase_banks.py`
+`ApprovalTests` cover `approve_phrase_bank.py`.
 
 ## Original 84-clip implementation validation result (historical)
 

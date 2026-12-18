@@ -17,8 +17,8 @@ has been removed. The other documented room endpoint is the C230 camera.
 State, private environment, isolated client venv and logs:
 `~/Library/Application Support/JARVIS/room-audio-mac/`.
 
-The server reuses `JARVIS/.venv`, the existing Apple ASR helper/assets and Piper
-voice assets. The client has its own Python 3.13 environment, sounddevice,
+The server reuses `JARVIS/.venv`, the existing Apple ASR helper/assets and the
+shared JARVIS voice-clone daemon. The client has its own Python 3.13 environment, sounddevice,
 openWakeWord 0.6.0 with ONNX, and audioop-lts for streaming resampling. No global
 Python packages or default macOS audio routes are changed.
 

@@ -1,5 +1,7 @@
 # JARVIS TTS: pre-render ordinary text, confirm before speaking
 
+> Since 2026-12-18 the voice is the local Qwen3-TTS JARVIS clone (see [voice README](../voice/README.md#jarvis-voice-qwen3-tts-clone)); Piper was removed. Benchmarks below are historical Piper measurements.
+
 Status: **activated with owner approval on mac-mini-64, September 29, 2026, around 5:07 p.m. EDT**. Session 10 was reloaded without changing its PID or conversation. Only the PowerConf and camera room-audio servers were restarted; no client/model restarts or session resets. Runtime capability, server health, high-quality Piper warm-up, and fresh idle client telemetry were verified. A human spoken-turn/acoustic check remains pending.
 
 ## Implemented behavior
@@ -7,7 +9,7 @@ Status: **activated with owner approval on mac-mini-64, September 29, 2026, arou
 ```text
 Session 10 ordinary text deltas
   → buffer complete sentences
-  → silently synthesize with the existing high-quality Piper JARVIS voice
+  → silently synthesize with the JARVIS voice (cloned since 2026-12-18; Piper before)
   → invalidate audio if that assistant message calls tools or is replaced
   → wait for the successful agent turn to settle
   → match prepared sentences against the actual cleaned final answer
@@ -40,9 +42,9 @@ Speculation uses at most an 8,192-character candidate prefix, 16 inference attem
 
 Candidate frames are bounded by count, bytes, and socket write-buffer size. A slow/disconnected candidate consumer cannot block Pi's agent loop. Candidate-channel/rendering errors fall back to ordinary final rendering where the terminal reply is still received; loss or identity change of the actual reply fails without resubmitting the prompt.
 
-Stop discards prepared audio and prevents late inference results from being retained. Already-running Piper inference cannot be forcibly interrupted, but its eventual file is deleted. Only the matching still-active Pi request may be aborted; a later interactive request is never aborted because an old audio turn is cancelled.
+Stop discards prepared audio and prevents late inference results from being retained. Already-running voice inference cannot be forcibly interrupted, but its eventual file is deleted. Only the matching still-active Pi request may be aborted; a later interactive request is never aborted because an old audio turn is cancelled.
 
-No new recordings or transcript logs are created. Temporary audio uses the existing Piper WAV mechanism and is deleted after rejection, cancellation, failure, or normal response delivery.
+No new recordings or transcript logs are created. Temporary audio uses the existing temporary-WAV mechanism and is deleted after rejection, cancellation, failure, or normal response delivery.
 
 ## Configuration and observability
 

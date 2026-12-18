@@ -63,7 +63,7 @@ response/audio payloads even with no incoming requests (default polling interval
 Pending turns are never removed by this sweep. The existing
 `JARVIS_ROOM_AUDIO_ASYNC_JOB_TTL_SECONDS` remains **900 seconds by default**;
 completed results retain that full retry/polling window after completion, with
-safe timestamp fallbacks for cancelled/older entries. Hot Piper/wake models and
+safe timestamp fallbacks for cancelled/older entries. Hot wake models and
 approved announcement banks are not unloaded or altered.
 
 `test_room_audio_cache.py` covers genuine idle-server expiry, active-turn safety,
@@ -78,8 +78,8 @@ processes. Both clients recovered with fresh idle heartbeats; metadata health
 confirmed Session 10 routing, installed ASR assets, unchanged 60-clip announcement
 banks and TTS pre-rendering. All ten hosted agents, wake and capture clients kept
 their process identities. The primary server measured 62 MiB immediately afterward;
-that is a **cold post-restart measurement**, not a guaranteed floor: the legitimate
-Piper model/work buffers will warm again on use. No voice playback test was issued.
+that is a **cold post-restart measurement**, not a guaranteed floor: the then-legitimate
+Piper model/work buffers warmed again on use (Piper was removed on 2026-12-18). No voice playback test was issued.
 
 Verification ran 256 tests across presence, audio and voice: 253 passed. Three
 arrival-notice tests failed identically against the retained original server
@@ -108,6 +108,20 @@ symlink to the canonical `.pi/APPEND_SYSTEM.md` before an idle `/reload`; this
 avoids another stale copy while preserving the PID/history. Keep a private backup
 of the old snapshot outside Git. The new supervisor does not use this alias.
 No server restart is needed for the shared Session 10 overlay.
+
+## JARVIS voice
+
+Since 2026-12-18 every spoken line — replies, Watch speech, failure notices and
+all pre-recorded announcements — uses the shared local Qwen3-TTS voice clone
+(`com.operation-jarvis.voice-clone-tts`). Piper has been removed; there is no
+second voice. If the daemon is down, synthesis fails and the failure is spoken
+from notices pre-rendered at server start. `/health` → `tts` reports segments,
+retries, failures and the last error. Announcements come from the clone-voiced
+`approved-v6-qwen3-clone` bank (live wake/processing lines only). See [JARVIS voice](../voice/README.md#jarvis-voice-qwen3-tts-clone)
+for measurements, failure handling, provisioning and the bank approval. Each
+activation restarted only `com.operation-jarvis.room-audio-server` and
+`com.operation-jarvis.room-audio-mac-server` while both endpoints were idle.
+Clients, wake and Session 10 kept their PIDs. No playback test was issued.
 
 ## Silent TTS pre-rendering
 
