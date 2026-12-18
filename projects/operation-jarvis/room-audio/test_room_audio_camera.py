@@ -62,6 +62,22 @@ class CameraTests(unittest.TestCase):
         during = {'producers': [{'id': 1}, {'id': 3}], 'consumers': [{'id': 2}]}
         self.assertEqual(camera.producer_ids(during) - camera.producer_ids(before), {3})
 
+    def test_reply_gets_silent_tail_to_release_camera_microphone(self):
+        import wave
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'playback.wav'
+            with wave.open(str(path), 'wb') as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+                w.writeframes(b'\x10\x27' * 8080)
+            seconds = camera.append_silence(path)
+            self.assertAlmostEqual(seconds, 1.01 + camera.TRAILING_SILENCE_SECONDS)
+            with wave.open(str(path), 'rb') as w:
+                self.assertEqual((w.getframerate(), w.getnchannels(), w.getsampwidth()), (8000, 1, 2))
+                frames = w.readframes(w.getnframes())
+            self.assertEqual(frames[:16160], b'\x10\x27' * 8080)
+            self.assertEqual(set(frames[16160:]), {0})
+            self.assertEqual(len(frames[16160:]), 2 * 4000)
+
     def test_reuses_pi_server_not_mac_server(self):
         args = service.client_arguments('camera')
         self.assertIn('http://127.0.0.1:8791', args)

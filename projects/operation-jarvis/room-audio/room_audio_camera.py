@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import wave
 
 SECURITY = Path(__file__).resolve().parents[1] / 'security'
 sys.path.insert(0, str(SECURITY))
@@ -58,6 +59,27 @@ def capture_command(data, rate, *, seconds=None, path=None):
     return command
 
 
+# The C230's echo-cancelling talk mode keeps its microphone suppressed if a
+# reply's final packets still carry speech: the camera latches "far end
+# talking" once the stream stops. Clone-voice clips end ~76 ms after the last
+# word (Piper had a natural pause), which muted every follow-up request until
+# the session restarted. A short digital-silence tail releases the latch.
+TRAILING_SILENCE_SECONDS = 0.5
+
+
+def append_silence(path, seconds=TRAILING_SILENCE_SECONDS):
+    """Append digital silence to a PCM WAV in place; return the new duration."""
+    with wave.open(str(path), 'rb') as source:
+        params = source.getparams()
+        frames = source.readframes(params.nframes)
+    width = params.sampwidth * params.nchannels
+    padded = frames + b'\0' * (round(params.framerate * seconds) * width)
+    with wave.open(str(path), 'wb') as target:
+        target.setparams(params)
+        target.writeframes(padded)
+    return len(padded) / width / params.framerate
+
+
 def producer_ids(info):
     return {p['id'] for p in info.get('producers') or [] if 'id' in p}
 
@@ -72,6 +94,7 @@ def play(data, path, device):
         session.base, session.token = data['api'], data['token']
         try:
             file, seconds = prepare(args, tmp, int(data['volume']), lambda: None)
+            seconds = append_silence(file)
             before = producer_ids(session.request({'src': 'speaker'}))
             began = time.monotonic()
             playback = producer_ids(session.play(file)) - before

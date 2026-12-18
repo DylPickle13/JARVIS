@@ -33,7 +33,12 @@ the AI agent software running on the Mac, not the Raspberry Pi.
   with camera capture/playback subprocesses instead of ALSA/Core Audio.
 - `room_audio_camera.py`: owner-only session manifest; loopback-only RTSP audio
   capture to mono signed 16-bit PCM; custom audio sent through authenticated local
-  go2rtc API. No camera credential appears in subprocess arguments.
+  go2rtc API. No camera credential appears in subprocess arguments. Every reply
+  gets a 0.5 s digital-silence tail (`TRAILING_SILENCE_SECONDS`): the C230's
+  echo-cancelling talk mode otherwise latches "far end talking" when a reply ends
+  on speech, and the microphone stays suppressed (level ~20, ~40% zero samples)
+  until the session restarts. Found 2026-12-18 after the clone voice, whose clips
+  end ~76 ms after the last word; Piper's natural pause had hidden it.
 - `camera_room_audio_service.py`: owns the permission-approved go2rtc app and room
   client. Keeps one camera stream available instead of reconnecting per reply.
   On exit, closes client/capture/playback processes and temporary session files.
