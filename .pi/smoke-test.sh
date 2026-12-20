@@ -496,7 +496,7 @@ section "CLI import/help checks"
 if [[ -n "$PYTHON_BIN" ]]; then
   run_check "Root Python direct dependency import check" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" - <<'PY'
 from huggingface_hub import hf_hub_download  # noqa: F401
-from piper import PiperVoice, SynthesisConfig  # noqa: F401
+from bs4 import BeautifulSoup  # noqa: F401
 import requests  # noqa: F401
 print('root direct runtime imports ok')
 PY
