@@ -1,6 +1,8 @@
 # Anthropic subscription extension in JARVIS
 
-Last checked 2026-12-06 against upstream 0.3.11 and Pi 1.8.0.
+Last checked 2026-12-17: the checkout still matches upstream 0.3.11
+(`443f24a`, also the npm `latest`). The current Pi install is 1.10.0; the
+last functional verification remains 2026-12-06 on Pi 1.8.0.
 
 Use the original [leohenon/pi-anthropic-oauth](https://github.com/leohenon/pi-anthropic-oauth)
 extension, without a prompt-sanitizer fork. The installed upstream revision is
@@ -17,7 +19,8 @@ OAuth credentials.
 
 - **Source:** `master` tracks upstream with no local commits or source changes.
   It was last updated on 2026-12-04 by fast-forwarding `master` and reinstalling
-  dependencies. Restart sessions after an update.
+  dependencies; sync with upstream was re-verified on 2026-12-17. Restart
+  sessions after an update.
 - **Dependencies:** `node_modules` is an ordinary `npm install`, no longer a
   symlink into a Pi release, so removing an old Pi release does not affect it.
   The only runtime dependency is `@anthropic-ai/sdk`. Pi maps
@@ -70,6 +73,10 @@ Resume a saved conversation with `--session <path|id>`. In Pi 1.8.0
 
 ## Verified and limitations
 
+- **2026-12-17, revision check only:** checkout `master` matches upstream
+  `origin/master` at `443f24a` (0.3.11), and npm `latest` is also 0.3.11
+  (2026-11-18). No functional re-test; the current Pi install is 1.10.0, which
+  the peer range (`>=0.86.0`) covers.
 - **2026-12-06, 0.3.11 on Pi 1.8.0:** with `technical-safe`,
   `anthropic/claude-fable-5-2` served a long tool-using session. This note
   records no separate check of the other three models on this revision.
