@@ -76,8 +76,7 @@ extensions safely report a generic read failure instead.
 - Installed HTTP check: 264/264 successful shared-snapshot reads over 150 seconds,
   57 paired samples, maximum sample gap 3.244 seconds, no contention/fault/playback.
 
-Private rollback plist: departure runtime `shared-reader-jarvisd-before.plist`.
-Restore only with owner authorization; it points back to the previous intact
-release and removes the snapshot opt-in. Doing so restores competing dashboard
-reads, so the departure trial should not then be represented as uninterrupted.
+The private rollback plist (departure runtime `shared-reader-jarvisd-before.plist`)
+was deleted at the owner's request on 2026-12-21, along with the other Sept–Oct
+departure `*-before` snapshots; no rollback to the pre-shared-reader release is kept.
 The private audit is `shared-reader-deployment-audit.json` in the same runtime.
