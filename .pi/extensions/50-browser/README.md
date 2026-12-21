@@ -31,6 +31,12 @@ Desktop 2.
 Offline: `test-extension-backend.mjs`. Deploy: re-run the patch (postinstall)
 and restart the bridge.
 
+Live result 2026-12-21 11:29 EST (deployed; bridge-only restart at 11:19): Chrome
+frontmost on the Dell's Desktop 1 (Space 633), automation window on Desktop 2.
+One `browser_open` with `newTab:true` (example.com), then its close: both
+displays' Spaces unchanged, no Dock switch, Chrome still frontmost; tab created
+in 65 ms, opened in 75 ms. One supervised trial, not a universal guarantee.
+
 ## Speed and targeting update — 2026-12-12
 
 A review of ~25k browser calls in a long job-application session found every
