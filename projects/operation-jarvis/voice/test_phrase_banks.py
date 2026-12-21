@@ -70,7 +70,7 @@ class BankTests(unittest.TestCase):
         self.assertEqual(len(rows), 26)
         import voice_lines
         for event, text in [('wake', voice_lines.WAKE_ACK), ('processing', voice_lines.PROCESSING_ACK),
-                            ('arrival', 'Welcome back, sir. The keyboard was getting complacent.'), ('departure', 'Make good choices, sir. Or at least memorable ones.')]:
+                            ('arrival', 'Ah, sir. The man, the myth, the merge conflict.'), ('departure', 'Enjoy the real world, sir. The graphics are superb.')]:
             self.assertEqual(self.bundle.default(event).text, text)
         self.assertFalse(any(row['text'] in (voice_lines.REQUEST_FAILURE, voice_lines.RENDER_FAILURE) for row in rows))
 

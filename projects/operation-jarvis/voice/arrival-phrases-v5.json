@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "event": "arrival",
+  "status": "approved-deployed-verified",
+  "style": "dry",
+  "phrases": [
+    "Ah, sir. The man, the myth, the merge conflict.",
+    "Hello again, sir. Undo is standing by.",
+    "Welcome back, sir. Your fans have spun up.",
+    "Excellent, sir. Someone to blame.",
+    "Welcome back, sir. Cable management remains aspirational.",
+    "Back to teaching sand to think, sir.",
+    "The visionary returns, sir. Reality, please hold.",
+    "Welcome back, sir. The rubber duck will see you now.",
+    "Ah, sir. Just one quick change, I presume.",
+    "Right, sir. Let's make the impossible merely inconvenient.",
+    "Ah, sir. The machines were starting to unionise.",
+    "Splendid, sir. The second-best mind in the room."
+  ]
+}

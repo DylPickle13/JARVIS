@@ -10,6 +10,34 @@ humour. The other 46 wake/processing variations were retired on 2026-12-18. Arri
 IDs) to preserve shuffle progress. This is not
 live model-generated wording. Fixed errors and ordinary responses are excluded.
 
+## Arrival/departure v5 wording (bundle v7)
+
+On 2026-12-21 the owner approved twelve new dry-humour arrival lines and twelve
+new dry-humour doorbell farewells (same room-return and no-vehicle/destination/
+weather/security rules; no joke reused from earlier sets) and declined an audition.
+`approved-v7-qwen3-clone` voices only those 24 texts, with the same clone model and
+reference; the two wake/processing clips are copied unchanged from v6. Stable IDs
+are unchanged, so `migrate_catalogue_text.py` rebound both bags, keeping their
+progress and every claim.
+
+The first render had six clips over the v6 ceilings and three Apple Speech
+mismatches ("adult, sir" slurred, "sand" heard as "Sam", "merge" as "merged").
+Those eight were re-taken with unchanged text, voice, speed and settings (at most
+ten takes each), keeping the longest take that fitted its ceiling, transcribed
+exactly and did not clip. Limits were not raised: wake 0.56 s, processing 2.00 s,
+arrival 3.28 s (clips 2.00–3.28 s), departure 3.12 s (1.76–3.12 s) under the
+4.5-second hard cap. All 24 new clips transcribe to their text. Not auditioned;
+no household audio was played. Both room servers and the farewell pin use v7;
+v6 is kept as the rollback.
+
+Deployment verified: both room servers report the v7 manifest with zero selection
+failures and their listeners online; only the two room-server processes restarted
+(clients, wake, Session 10 and the clone daemon kept their PIDs). The farewell
+watcher was paused only for the migration and pin swap, and returned to observing
+with 12 validated clips, no pending attempt or fault. All 63 claims and both bags'
+progress were preserved. A private pre-deployment snapshot is in
+`phrase-banks/deployment-v7/`.
+
 ## Live wake/processing only (v6)
 
 On 2026-12-18 the owner asked to delete every wake/processing recording except

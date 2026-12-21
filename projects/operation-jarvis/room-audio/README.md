@@ -117,7 +117,7 @@ all pre-recorded announcements — uses the shared local Qwen3-TTS voice clone
 second voice. If the daemon is down, synthesis fails and the failure is spoken
 from notices pre-rendered at server start. `/health` → `tts` reports segments,
 retries, failures and the last error. Announcements come from the clone-voiced
-`approved-v6-qwen3-clone` bank (live wake/processing lines only). See [JARVIS voice](../voice/README.md#jarvis-voice-qwen3-tts-clone)
+`approved-v7-qwen3-clone` bank (live wake/processing lines, arrival/departure v5 wording). See [JARVIS voice](../voice/README.md#jarvis-voice-qwen3-tts-clone)
 for measurements, failure handling, provisioning and the bank approval. Each
 activation restarted only `com.operation-jarvis.room-audio-server` and
 `com.operation-jarvis.room-audio-mac-server` while both endpoints were idle.

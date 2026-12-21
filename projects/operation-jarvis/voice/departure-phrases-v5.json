@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "event": "departure",
+  "status": "approved-deployed-verified",
+  "style": "dry",
+  "phrases": [
+    "Enjoy the real world, sir. The graphics are superb.",
+    "Goodbye, sir. First impressions are non-refundable.",
+    "Off you go, sir. Smile. It unsettles people.",
+    "Farewell, sir. Leave them wanting less.",
+    "Do go easy on the puns, sir.",
+    "Off you go, sir. Try not to optimise anyone.",
+    "Goodbye, sir. Resist the urge to give a demo.",
+    "Farewell, sir. Do remember to speak human.",
+    "Off you go, sir. Politely decline any tech support.",
+    "Goodbye, sir. Be spontaneous. As planned.",
+    "Go and be a functioning adult, sir.",
+    "Farewell, sir. I'll be here, being fascinating."
+  ]
+}
