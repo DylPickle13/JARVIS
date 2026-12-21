@@ -13,6 +13,12 @@ tabs 2/2 (one `browser_open` with `newTab:true`, one opened by the page; Chrome
 automation window as its key window, so the next switch into Chrome landed on
 Desktop 2.
 
+- Mechanism (Chromium `browser_view.cc`, `OnActiveTabChanged`): on Mac "Restoring
+  focus activates the widget" (`kMacActivateWidgetOnFocusRequest`), so a tab
+  switch restores focus only in an already active window. `chrome.tabs.create`
+  with `active:true` instead calls `SetInitialFocus()` on the new tab, which
+  activates the window; macOS then shows its Space. The 2026-10-03 focus tests
+  (which create tabs) passed, so this likely arrived with a later Chrome.
 - The relay now creates tabs **inactive** (`JARVIS_BACKGROUND_TABS_V3`); `/open`
   still selects the tab in-window (`Page.bringToFront` → `chrome.tabs.update`)
   before navigating. The backend refuses a bundle without V3.
