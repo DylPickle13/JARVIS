@@ -40,14 +40,14 @@ preference on this machine, not a requirement.
 {
   "extensions": ["/absolute/path/to/pi-anthropic-oauth/src/index.ts"],
   "enabledModels": [
-    "anthropic/claude-opus-5-5",
-    "anthropic/claude-sonnet-5-5",
+    "anthropic/claude-opus-5-6",
+    "anthropic/claude-sonnet-5-6",
     "anthropic/claude-haiku-5-5",
     "anthropic/claude-fable-5-2"
   ],
   "modelThinkingLevels": {
-    "anthropic/claude-opus-5-5": "xhigh",
-    "anthropic/claude-sonnet-5-5": "xhigh",
+    "anthropic/claude-opus-5-6": "xhigh",
+    "anthropic/claude-sonnet-5-6": "xhigh",
     "anthropic/claude-haiku-5-5": "xhigh",
     "anthropic/claude-fable-5-2": "xhigh"
   },
