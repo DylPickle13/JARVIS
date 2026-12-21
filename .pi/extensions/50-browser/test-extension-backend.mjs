@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { extensionAction, parseToolResult, ExtensionBrowserBackend } from './extension-browser-backend.mjs';
 
 test('only parses result; never returns connection URL or code transcript',()=>{
@@ -96,4 +98,26 @@ test('dialogs are dismissed once per context so they cannot freeze a tab',async(
   listeners[0][1]({type:()=> 'alert',message:()=> 'Please attach a resume',dismiss:async()=>{dismissed++;},accept:async()=>{accepted++;}});
   assert.equal(dismissed,1); assert.equal(accepted,0);
   assert.equal(context.__jarvisDialogs[0].message,'Please attach a resume');
+});
+test('new tabs are created in the background and selected in-window before navigation',async()=>{
+  // A foreground-created tab switched macOS Spaces when Chrome was frontmost (2026-12-20).
+  const bundle=readFileSync(createRequire(import.meta.url).resolve('playwright-core/lib/coreBundle'),'utf8');
+  assert(bundle.includes('// JARVIS_BACKGROUND_TABS_V3'),'run npm install (postinstall patch) in 50-browser');
+  assert(bundle.includes('"chrome.tabs.create", [{ url: url3, active: false, windowId }]'));
+  assert(!bundle.includes('"chrome.tabs.create", [{ url: url3, active: true, windowId }]'));
+  assert.match(readFileSync(new URL('./extension-browser-backend.mjs',import.meta.url),'utf8'),/\['JARVIS_BACKGROUND_TABS_V3',/);
+  const calls=[], pages=[];
+  const anchor={isClosed:()=>false,url:()=> 'chrome-extension://mmlmfjhmonkocbjadbfplnigmagldckm/connect.html#jarvis-automation-anchor-v2',
+    evaluate:async()=>JSON.stringify({tabs:pages.map(p=>({tabId:p.id,active:false}))})};
+  const context={pages:()=>[anchor,...pages],newPage:async()=>{
+    const p={id:40,isClosed:()=>false,url:()=> 'about:blank',title:async()=>'',evaluate:async()=>JSON.stringify({tabId:40}),
+      bringToFront:async()=>calls.push('select'),goto:async url=>calls.push('goto '+url)};
+    pages.push(p);return p;
+  }};
+  const seed={context:()=>context};
+  const opened=await extensionAction(seed,'/new-tab',{});
+  assert.equal(opened.tabId,40);
+  assert.deepEqual(calls,[],'creation alone must not select or navigate');
+  await extensionAction(seed,'/open',{url:'https://example.com',targetTabId:40});
+  assert.deepEqual(calls,['select','goto https://example.com']);
 });

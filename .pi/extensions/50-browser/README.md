@@ -1,5 +1,30 @@
 # JARVIS browser bridge
 
+## New tabs no longer switch Spaces — 2026-12-21
+
+Symptom: while sir worked in a personal Chrome window on Desktop 1, some
+`browser_open` calls jumped the display to the automation window on Desktop 2.
+Dock log lines (`switching to space … for window(…) ordered on non-visible space`)
+matched the bridge log to the millisecond: each jump coincided with a **new tab**
+in the automation window **while Chrome was the frontmost app**. Since 2026-12-20
+20:17 EST with Chrome frontmost: reused-tab opens 0/35, tab switches 0/8, new
+tabs 2/2 (one `browser_open` with `newTab:true`, one opened by the page; Chrome
+159). With another app frontmost nothing switched at once, but Chrome kept the
+automation window as its key window, so the next switch into Chrome landed on
+Desktop 2.
+
+- The relay now creates tabs **inactive** (`JARVIS_BACKGROUND_TABS_V3`); `/open`
+  still selects the tab in-window (`Page.bringToFront` → `chrome.tabs.update`)
+  before navigating. The backend refuses a bundle without V3.
+- **Remaining (Chrome-internal):** a page that opens a tab or popup on click
+  (`target=_blank`, `window.open`, e.g. Indeed's "Apply with Indeed") makes Chrome
+  call `BrowserView::Show()`, which activates an already visible window. No
+  extension/CDP option prevents it, so it still switches Spaces when Chrome is
+  frontmost. After any such jump the automation tab has keyboard focus.
+
+Offline: `test-extension-backend.mjs`. Deploy: re-run the patch (postinstall)
+and restart the bridge.
+
 ## Speed and targeting update — 2026-12-12
 
 A review of ~25k browser calls in a long job-application session found every
@@ -275,7 +300,8 @@ longer calls pin/unpin during preparation; new anchors are unpinned by default.
 
 Playwright's default relay creates tabs in the current window before extension
 grouping moves them. `patch-playwright-background.mjs` fixes that in the pinned
-package: `chrome.tabs.create` receives the verified automation `windowId`. Tabs are
+package: `chrome.tabs.create` receives the verified automation `windowId` and
+`active:false` (foreground creation switched Spaces; see 2026-12-21). Tabs are then
 selected **inside that window** for reliable rendering/input, without focusing the
 window. The relay also replaces `Page.bringToFront` with a window-checked
 `chrome.tabs.update(active:true)` executed in the authenticated extension connection

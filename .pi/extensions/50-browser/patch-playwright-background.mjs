@@ -8,11 +8,16 @@ const file=require.resolve('playwright-core/lib/coreBundle');
 if (require('playwright-core/package.json').version !== '1.64.0-alpha-2026-09-14') throw new Error('Review background patch before changing Playwright version');
 let source=readFileSync(file,'utf8');
 const oldCreate='const tab2 = await this._sendToExtension("chrome.tabs.create", [{ url: url3 }]);';
-const create=`// JARVIS_BACKGROUND_TABS_V2
+// Created INACTIVE. With Chrome frontmost, a foreground-created tab moved
+// Chrome's key window to the automation window and macOS switched to its
+// Space (Dock log 2026-12-20; Chrome 159). Selecting an existing tab with
+// chrome.tabs.update (Page.bringToFront below) never did; /open selects the
+// new tab that way before navigating, so rendering/input are unchanged.
+const create=`// JARVIS_BACKGROUND_TABS_V3
         const windowId = JSON.parse(require("fs").readFileSync(process.env.JARVIS_EXTENSION_WINDOW_FILE, "utf8")).windowId;
         if (!Number.isInteger(windowId)) throw new Error("JARVIS: automation window identity missing");
-        const tab2 = await this._sendToExtension("chrome.tabs.create", [{ url: url3, active: true, windowId }]);`;
-const priorCreate=/\/\/ JARVIS_BACKGROUND_TABS_V1\n[\s\S]*?const tab2 = await this\._sendToExtension\("chrome\.tabs\.create", \[\{ url: url3, active: (?:true|false), windowId \}\]\);/;
+        const tab2 = await this._sendToExtension("chrome.tabs.create", [{ url: url3, active: false, windowId }]);`;
+const priorCreate=/\/\/ JARVIS_BACKGROUND_TABS_V[12]\n[\s\S]*?const tab2 = await this\._sendToExtension\("chrome\.tabs\.create", \[\{ url: url3, active: (?:true|false), windowId \}\]\);/;
 if (!source.includes(create)) {
   if (priorCreate.test(source)) source=source.replace(priorCreate,create);
   else {

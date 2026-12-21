@@ -393,7 +393,7 @@ export class ExtensionBrowserBackend {
   async init() {
     if (this.client) return;
     const relaySource=readFileSync(require.resolve('playwright-core/lib/coreBundle'),'utf8');
-    if (!['JARVIS_BACKGROUND_TABS_V2','JARVIS_BACKGROUND_SELECTION_V2','JARVIS_WINDOW_TAB_SYNC_V1','JARVIS_LAUNCHER_ACK_V1'].every(marker=>relaySource.includes(marker))) throw new Error('Background-tab patch missing; run npm install in .pi/extensions/50-browser before using extension mode');
+    if (!['JARVIS_BACKGROUND_TABS_V3','JARVIS_BACKGROUND_SELECTION_V2','JARVIS_WINDOW_TAB_SYNC_V1','JARVIS_LAUNCHER_ACK_V1'].every(marker=>relaySource.includes(marker))) throw new Error('Background-tab patch missing; run npm install in .pi/extensions/50-browser before using extension mode');
     const token=(await readFile(this.tokenPath,'utf8')).trim();
     if (!token) throw new Error('Playwright extension token is empty');
     this.secret=token;
