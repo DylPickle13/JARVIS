@@ -28,15 +28,15 @@ exactly and did not clip. Limits were not raised: wake 0.56 s, processing 2.00 s
 arrival 3.28 s (clips 2.00–3.28 s), departure 3.12 s (1.76–3.12 s) under the
 4.5-second hard cap. All 24 new clips transcribe to their text. Not auditioned;
 no household audio was played. Both room servers and the farewell pin use v7;
-v6 is kept as the rollback.
+v6 was deleted at the owner's request.
 
 Deployment verified: both room servers report the v7 manifest with zero selection
 failures and their listeners online; only the two room-server processes restarted
 (clients, wake, Session 10 and the clone daemon kept their PIDs). The farewell
 watcher was paused only for the migration and pin swap, and returned to observing
 with 12 validated clips, no pending attempt or fault. All 63 claims and both bags'
-progress were preserved. A private pre-deployment snapshot is in
-`phrase-banks/deployment-v7/`.
+progress were preserved. At the owner's request no rollback was kept: the v6
+bundle, the pre-deployment snapshot and the 2026-12-18 selector backup were deleted.
 
 ## Live wake/processing only (v6)
 
