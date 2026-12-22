@@ -71,11 +71,9 @@ work in that project and `.gitignore` was preserved.
 The scheduler is now backend-owned; this is not a claim that all other `.pi`
 components are already thin adapters. Next candidates are:
 
-1. `.pi/memory/memory.py` and its SQLite store: application memory service behind
-   a Pi adapter, with a separate storage migration.
-2. `.pi/extensions/50-browser/chrome-bridge-daemon.mjs` and browser provisioning
+1. `.pi/extensions/50-browser/chrome-bridge-daemon.mjs` and browser provisioning
    helpers: separate transport/service lifecycle from the Pi tool definitions.
-3. Session-status persistence/pruning inside `46-local-pi-session-status.ts`:
+2. Session-status persistence/pruning inside `46-local-pi-session-status.ts`:
    retain Pi event observation in the extension; consider moving durable
    housekeeping behind a backend interface without adding a process per heartbeat.
 

@@ -36,7 +36,6 @@ Check the script's scope before running it against a live environment. For isola
 | Pi CLI/RPC process management and persistent sessions | [`jarvis_shared/pi_rpc.py`](../jarvis_shared/pi_rpc.py) |
 | Shared `.env` parsing, typed env getters, and logging | [`jarvis_shared/env.py`](../jarvis_shared/env.py) |
 | Tools, lazy schemas, attachments, and integrations | [`.pi/extensions/`](../../../.pi/extensions/) |
-| Explicit durable memory | [`.pi/memory/`](../../../.pi/memory/) |
 | Private scheduler and retained results | [`jarvisd/jarvisd_core/scheduler/`](../jarvisd/jarvisd_core/scheduler/) |
 | Shared control backend (`jarvisd`) | [`jarvisd/`](../jarvisd/) |
 | Native apps and `terminald` | [`jarvis-app/`](../jarvis-app/) |
@@ -88,7 +87,7 @@ See the [room-audio README](../room-audio/README.md) for backend-specific setup.
 
 ## Pi tool loading
 
-Always-on tools cover coding, SSH, web research/fetch, `notify`, and `load_tools`. Optional groups are `memory`, `operation_jarvis`, `github`, `google`, `cron`, `browser`, and `reaper`. The former `jarvis`/`smart_plug` household tools are retired; load `operation_jarvis` instead.
+Always-on tools cover coding, SSH, web research/fetch, `notify`, and `load_tools`. Optional groups are `operation_jarvis`, `github`, `google`, `cron`, `browser`, and `reaper`. The former `jarvis`/`smart_plug` household tools are retired; load `operation_jarvis` instead.
 
 Load only the group you need. Reading Jobs or scheduler status does not authorize device actions. See the [Pi extension guide](../../../.pi/docs/PI_EXTENSIONS.md).
 

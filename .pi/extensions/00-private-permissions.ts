@@ -18,11 +18,8 @@ const PRIVATE_FILES = [
 
 const PRIVATE_DIRS = [
 	join(PROJECT_ROOT, ".pi", "runtime"),
-	join(PROJECT_ROOT, ".pi", "memory"),
 	ATTACHMENTS_DIR,
 ];
-
-const PRIVATE_RUNTIME_FILE_RE = /(?:\.sqlite(?:-(?:wal|shm|journal))?|\.sqlite\.lock|^deleted-sessions-.*\.json)$/;
 
 function secureFile(path: string): void {
 	if (!existsSync(path)) return;
@@ -41,14 +38,6 @@ function secureDirectory(path: string): void {
 export default function enforcePrivatePermissions(_pi: ExtensionAPI) {
 	for (const path of PRIVATE_DIRS) secureDirectory(path);
 	for (const path of PRIVATE_FILES) secureFile(path);
-
-	for (const directory of PRIVATE_DIRS.slice(1, -1)) {
-		for (const entry of readdirSync(directory, { withFileTypes: true })) {
-			if (entry.isFile() && PRIVATE_RUNTIME_FILE_RE.test(entry.name)) {
-				secureFile(join(directory, entry.name));
-			}
-		}
-	}
 
 	for (const entry of readdirSync(ATTACHMENTS_DIR, { withFileTypes: true })) {
 		if (entry.isFile()) secureFile(join(ATTACHMENTS_DIR, entry.name));

@@ -203,12 +203,12 @@ require_mode "project secrets" ".env" "600"
 require_mode "Pi settings" ".pi/settings.json" "600"
 require_mode "local system context" ".pi/APPEND_SYSTEM.md" "600"
 require_mode "SSH host allowlist" ".pi/ssh-hosts.json" "600"
-for directory in .pi/runtime .pi/memory projects/operation-jarvis/data/scheduler .pi/attachments; do
+for directory in .pi/runtime projects/operation-jarvis/data/scheduler .pi/attachments; do
   require_mode "private directory" "$directory" "700"
 done
 while IFS= read -r path; do
   require_mode "private runtime file" "$path" "600"
-done < <(find .pi .pi/memory projects/operation-jarvis/data/scheduler -maxdepth 1 -type f \
+done < <(find .pi projects/operation-jarvis/data/scheduler -maxdepth 1 -type f \
   \( -name '*.sqlite' -o -name '*.sqlite-wal' -o -name '*.sqlite-shm' -o -name '*.sqlite-journal' \
      -o -name '*.sqlite.lock' -o -name 'deleted-sessions-*.json' \) -print 2>/dev/null)
 while IFS= read -r path; do
@@ -345,7 +345,6 @@ expected_extension_roots=(
   .pi/extensions/05-attach.ts
   .pi/extensions/10-jarvis-cron.ts
   .pi/extensions/30-google-access.ts
-  .pi/extensions/35-memory.ts
   .pi/extensions/44-notify.ts
   .pi/extensions/45-jarvis.ts
   .pi/extensions/46-local-pi-session-status.ts
@@ -500,14 +499,11 @@ from bs4 import BeautifulSoup  # noqa: F401
 import requests  # noqa: F401
 print('root direct runtime imports ok')
 PY
-  run_check "memory CLI help" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" .pi/memory/memory.py --help
-  run_check "memory behavior regression tests" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" -m unittest discover -s .pi/tests -p test_memory.py
   run_check "private scheduler CLI help" env PYTHONDONTWRITEBYTECODE=1 "$PYTHON_BIN" projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/runner.py --help
 fi
 run_check "Operation JARVIS CLI help" env PYTHONDONTWRITEBYTECODE=1 JARVIS_EMIT_EVENTS=0 projects/operation-jarvis/jarvis-cli --help
 
 section "Runtime data presence only"
-warn_file "memory DB present" ".pi/memory/memory.sqlite"
 warn_file "private scheduler DB present" "projects/operation-jarvis/data/scheduler/scheduler.sqlite"
 pi_session_dir_name="--${PWD#/}--"
 pi_session_dir_name="${pi_session_dir_name//\//-}"

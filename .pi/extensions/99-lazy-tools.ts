@@ -19,7 +19,6 @@ export const ALWAYS_ON_TOOLS = [
 // The single registry of optional groups. Summaries feed the load_tools
 // description; playbooks are returned when a group is loaded.
 export const TOOL_GROUPS = {
-  memory: ["memory"],
   operation_jarvis: ["operation_jarvis_presence", "operation_jarvis_plugs", "operation_jarvis_purifier", "operation_jarvis_media", "operation_jarvis_security", "operation_jarvis_automations"],
   github: ["github_cli"],
   google: ["google_workspace"],
@@ -45,7 +44,6 @@ export const TOOL_GROUPS = {
 export type ToolGroup = keyof typeof TOOL_GROUPS;
 
 export const GROUP_SUMMARIES: Record<ToolGroup, string> = {
-  memory: "durable facts/preferences/workflows; no secrets",
   operation_jarvis: "home lights/plugs, purifier, Cast/Spotify/speech, Tapo security and automations/door protocols",
   github: "GitHub PRs/issues/releases/API through guarded gh; not local git",
   google: "Calendar, Gmail, Drive, Docs, Sheets",
@@ -55,16 +53,6 @@ export const GROUP_SUMMARIES: Record<ToolGroup, string> = {
 };
 
 export const GROUP_GUIDANCE: Record<ToolGroup, { skill: string; lines: readonly string[] }> = {
-  memory: {
-    skill: "durable memory",
-    lines: [
-      "Use `memory` only for stable durable facts, preferences, lessons, project notes, or workflows that should survive future sessions. Memory is explicit-only; there is no automatic prompt-time recall.",
-      "Never store secrets, credentials, tokens, private personal data, or transient one-off details.",
-      "Search before writing. Prefer concise current knowledge with documentation links, not per-turn build/deployment logs. Use project/topic keys and tags to find/update the existing topic entry.",
-      "For a materially changed fact, remember its replacement with supersedes:[old IDs]; old entries remain historical and are excluded unless include_superseded:true. Never infer supersession without evidence. verified_at is an actual evidence date (YYYY-MM-DD), not creation time; source should identify the evidence.",
-      "Recall is historical context, not live state or permission to act. Verify mutable state and follow current instructions. forget permanently purges the memory and its event history; do not bulk-forget history as cleanup.",
-    ],
-  },
   google: {
     skill: "google-access",
     lines: [

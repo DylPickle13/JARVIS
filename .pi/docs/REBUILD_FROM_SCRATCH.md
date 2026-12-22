@@ -19,7 +19,6 @@ Back up or be prepared to recreate:
 | Operation JARVIS secrets | `projects/operation-jarvis/.env`, `projects/operation-jarvis/smart-plug/.env`, `projects/operation-jarvis/air-purifier/.env` | If used | Can also be consolidated into root `.env` for many settings. |
 | Pi auth/session provider state | `~/.pi/agent/` | Usually | Contains Pi login/auth and session history unless API keys are used. |
 | Project Pi sessions | `~/.pi/agent/sessions/<project-session-dir>` | Optional but valuable | Used for direct historical lookup with baseline coding tools; record the project-specific path in `.pi/APPEND_SYSTEM.md`. |
-| Durable JARVIS memory | `.pi/memory/memory.sqlite*` | Optional but valuable | Project memories; ignored by git. |
 | Scheduled jobs and retained results | `projects/operation-jarvis/data/scheduler/scheduler.sqlite*` | Optional but valuable | If absent, recreate jobs with the scheduler CLI or `jarvis_cron`. |
 | Browser profile | `~/.pi/agent/browser-profile` or `PI_BROWSER_PROFILE_DIR` | Optional | Preserves visible-browser cookies/session state. Do not commit. |
 | Google Workspace OAuth | external `gws` token/config store | If Workspace tools are used | Run `gws auth ...` if not restored. |
@@ -82,7 +81,7 @@ install -m 600 .env.example .env
 install -m 600 .pi/settings.example.json .pi/settings.json
 install -m 600 .pi/APPEND_SYSTEM.example.md .pi/APPEND_SYSTEM.md
 install -m 600 .pi/ssh-hosts.example.json .pi/ssh-hosts.json
-install -d -m 700 .pi/runtime .pi/memory projects/operation-jarvis/data/scheduler
+install -d -m 700 .pi/runtime projects/operation-jarvis/data/scheduler
 ```
 
 Customize these ignored local files before starting Pi:
@@ -225,7 +224,6 @@ If you have backups, restore them now before smoke tests:
 
 ```bash
 # Examples only; adjust backup paths.
-cp /backup/JARVIS/.pi/memory/memory.sqlite* .pi/memory/ 2>/dev/null || true
 cp /backup/JARVIS/projects/operation-jarvis/data/scheduler/scheduler.sqlite* projects/operation-jarvis/data/scheduler/ 2>/dev/null || true
 # Optional browser profile restore, if backed up:
 # rsync -a /backup/pi-browser-profile/ ~/.pi/agent/browser-profile/
@@ -245,12 +243,11 @@ git config core.hooksPath .pi/git-hooks   # once per clone: run it before commit
 
 It checks files, installed packages, commands and CLI `--help`, environment key names, runtime-data presence and documentation links, and runs every offline extension test. It does not start services, call models or oMLX/Google APIs, launch Chrome, touch Apple devices, control Cast/Spotify/Kasa, or open SQLite status commands that could create databases.
 
-For more detail, these status commands open the local SQLite-backed runners:
+For more detail, these status commands list the installed packages and open the local SQLite-backed scheduler:
 
 ```bash
 cd /path/to/JARVIS
 pi list
-.venv/bin/python .pi/memory/memory.py --json status
 .venv/bin/python projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/runner.py --json status
 ```
 
@@ -355,11 +352,10 @@ The owner-only database keeps up to 500 sanitized results from successes with ou
 - [ ] Browser extension dependencies exist under `.pi/extensions/50-browser/node_modules`.
 - [ ] `.env`, `.pi/settings.json`, `.pi/APPEND_SYSTEM.md`, and `.pi/ssh-hosts.json` were privately restored or created from their tracked templates.
 - [ ] All four local files remain ignored by git and have mode `0600`.
-- [ ] `.pi/runtime`, `.pi/memory`, and `projects/operation-jarvis/data/scheduler` have mode `0700`; private databases and sidecars have mode `0600`.
+- [ ] `.pi/runtime` and `projects/operation-jarvis/data/scheduler` have mode `0700`; private databases and sidecars have mode `0600`.
 - [ ] `.pi/settings.json` and `.pi/settings.example.json` pin the same exact `npm:pi-web-access@<version>`; `pi list` and the installed package metadata agree. To upgrade, change both pins and reinstall; the smoke test compares all three.
 - [ ] `/lazy-tools` works in Pi.
 - [ ] If on-device session titles are wanted, `projects/apple-foundation-models/bin/apple-model status --json` reports `available: true`; `/autoname-status` is available in Pi for content-free diagnostics.
-- [ ] `memory.py --json status` works.
 - [ ] The Pi session JSONL directory recorded in `.pi/APPEND_SYSTEM.md` exists and can be searched with baseline coding tools.
 - [ ] `projects/operation-jarvis/jarvisd/jarvisd_core/scheduler/runner.py --json status` reports the expected private jobs.
 - [ ] `jarvis-cli --json status --no-cast` works.
@@ -381,7 +377,6 @@ The owner-only database keeps up to 500 sanitized results from successes with ou
 | PDF reads fail | Ensure `pdftotext` from `poppler` is installed; PDFs are extracted with `pdftotext -layout <file> -`, not `read`. |
 | Scheduled jobs unavailable | Check `projects/operation-jarvis/data/scheduler/scheduler.sqlite`, owner-only permissions, `com.jarvis.pi-scheduler`, and `runner.py --json status`. |
 | Prior-session lookup fails | Verify the project-specific session JSONL directory in `.pi/APPEND_SYSTEM.md`; use `rg -l` to shortlist files before parsing matching records. |
-| Memory unavailable | Load the `memory` group, run `memory` with `action: "status"`, and verify `.pi/memory/memory.sqlite`; automatic prompt-time recall is intentionally disabled. |
 | `jarvis` tool fails | Run `projects/operation-jarvis/jarvis-cli --json help`; check the Operation venv, Cast, Spotify, Kasa, purifier, and `jarvisd` configuration as appropriate. |
 
 Keep this file and [`PI_EXTENSIONS.md`](PI_EXTENSIONS.md) updated whenever a tool, env var, runtime DB, or package changes.

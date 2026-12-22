@@ -14,7 +14,7 @@ registerBridge({ registerTool: tool => tools.set(tool.name, tool) });
 const resultText = result => result.content.map(part => part.text || '').join('\n');
 
 function lazyFixture() {
-  const definitions = new Map([...['read', 'ssh', 'memory'], ...tools.keys()].map(name => [name, tools.get(name) || { name }]));
+  const definitions = new Map([...['read', 'ssh', 'jarvis_cron'], ...tools.keys()].map(name => [name, tools.get(name) || { name }]));
   const handlers = new Map();
   let active = [...definitions.keys()];
   const pi = {
@@ -103,7 +103,7 @@ test('explicit and repeated REAPER loading return the policy, including when sch
 
 test('REAPER query guidance is absent from unrelated group loading and generic loader rules', async () => {
   const { loader } = lazyFixture();
-  const result = await loader.execute('inert', { groups: ['memory'] });
+  const result = await loader.execute('inert', { groups: ['cron'] });
   for (const line of policy) {
     assert(!resultText(result).includes(line));
     assert(!loader.promptGuidelines.includes(line));

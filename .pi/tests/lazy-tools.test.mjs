@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const imported = await jiti.import(join(root, '.pi/extensions/99-lazy-tools.ts'));
 const registerLazy = imported.default;
 const { ALWAYS_ON_TOOLS, TOOL_GROUPS, GROUP_SUMMARIES, GROUP_GUIDANCE } = imported;
-const groups = ['memory', 'operation_jarvis', 'github', 'google', 'cron', 'reaper', 'browser'];
+const groups = ['operation_jarvis', 'github', 'google', 'cron', 'reaper', 'browser'];
 const optionalNames = Object.values(TOOL_GROUPS).flat();
 
 // Registration and activation only: no real optional tool, model or device runs.
@@ -47,7 +47,7 @@ async function realTools() {
     if (key === 'events') return { on: () => () => {}, emit: () => {} };
     return () => undefined;
   } });
-  for (const file of ['10-jarvis-cron.ts', '30-google-access.ts', '35-memory.ts', '44-notify.ts', '45-jarvis.ts',
+  for (const file of ['10-jarvis-cron.ts', '30-google-access.ts', '44-notify.ts', '45-jarvis.ts',
     '50-browser/index.ts', '55-ssh-exec.ts', '56-github-cli.ts', '58-reaper-bridge.ts', '99-lazy-tools.ts']) {
     (await jiti.import(join(root, '.pi/extensions', file))).default(pi);
   }
@@ -181,8 +181,8 @@ test('slash-command loading rejects an unknown group and queues the playbook for
   assert.deepEqual(pi.getActiveTools(), before);
   assert.equal(messages.length, 0);
   assert.match(notifications[0], /Invalid group\(s\): maps/);
-  await commands.get('load-tools').handler('cron, memory', { ui });
-  assert(pi.getActiveTools().includes('jarvis_cron') && pi.getActiveTools().includes('memory'));
+  await commands.get('load-tools').handler('cron, github', { ui });
+  assert(pi.getActiveTools().includes('jarvis_cron') && pi.getActiveTools().includes('github_cli'));
   assert.equal(messages.length, 1);
   assert.match(messages[0].content, /### cron group/);
   assert.equal(messages[0].display, false);

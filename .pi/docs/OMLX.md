@@ -19,6 +19,10 @@ Values come from the process environment, then the nearest ancestor `.env`. Exis
 
 Admin cookies are optional. oMLX admin endpoints can require cookie authentication even when the API bearer key is valid. Without admin access, public model metadata remains usable, and `/omlx-status` explains the limitation. No automatic admin login, cookie harvesting, server configuration writes or load/unload API calls occur. Keep cookie values and keys only in private configuration, never in git. Restart/reload the extension to reread credentials.
 
+## Running the server
+
+On both Macs, run oMLX from the menu-bar app (`open -a oMLX`), never headless: no standalone CLI server, LaunchAgent or other service. The app owns the server process and shows its status and notifications. When it is healthy, `omlx-server` is a child of `/Applications/oMLX.app` and `http://127.0.0.1:8000/health` reports `healthy`.
+
 ## Discovery and cache
 
 - Providers register synchronously using cached models or verified seed definitions. Startup performs no blocking network discovery.

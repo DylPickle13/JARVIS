@@ -86,7 +86,7 @@ test('preserves strict validation constraints in Responses, Messages, and Chat t
 
 test('JARVIS-owned tools pass through untouched on every provider shape', () => {
   // Their descriptions and parameter meanings are written once, at the source.
-  for (const name of ['operation_jarvis_purifier', 'ssh', 'load_tools', 'google_workspace', 'github_cli', 'browser_click', 'memory', 'jarvis_cron', 'notify']) {
+  for (const name of ['operation_jarvis_purifier', 'ssh', 'load_tools', 'google_workspace', 'github_cli', 'browser_click', 'jarvis_cron', 'notify']) {
     const tool = { name, description: 'Source description', parameters: schema };
     const tools = [tool, { name, description: tool.description, input_schema: schema }, { type: 'function', function: tool }];
     assert.deepEqual(compact({ tools }).tools, tools, name);

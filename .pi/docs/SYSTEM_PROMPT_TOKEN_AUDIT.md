@@ -279,5 +279,4 @@ Previous pre-slimming captures were roughly:
 - Baseline currently includes project always-on tools such as `ssh`, web/fetch tools, `notify`, and `load_tools`; use `/load-tools` in an interactive session if you need to measure optional groups such as `github` separately.
 - To measure exact provider tokens, use Method A after a real request. To see what contributes to size, use Method B.
 - If prompt caching is active, use `effectiveInput = input + cacheRead + cacheWrite` for full effective input.
-- Durable memory is explicit-only and does not mutate the system prompt. Load/search the `memory` tool when a task needs stored context.
 - On OpenAI models with native deferred loading, newly loaded schemas appear inside `input` as `tool_search_output` items rather than changing the initial top-level tool prefix.

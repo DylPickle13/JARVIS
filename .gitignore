@@ -27,7 +27,6 @@
 /.pi/APPEND_SYSTEM.md
 /.pi/runtime/
 .pi/extensions/*/node_modules/
-/.pi/memory/*.sqlite*
 .env
 .env.*
 !.env.example

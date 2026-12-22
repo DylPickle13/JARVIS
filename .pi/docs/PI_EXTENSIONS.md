@@ -44,7 +44,6 @@ Extensions import these shared helpers from `.pi/extensions/lib/`:
 - `05-attach.ts`: the single parameterless `/attach` command plus the private exact-mobile-process endpoint: native selection, revisioned in-memory staging, and next-message image/path injection. It exposes no LLM tool or additional command.
 - `10-jarvis-cron.ts`: private scheduled Pi jobs and bounded local result history.
 - `30-google-access.ts`: Google Workspace tool.
-- `35-memory.ts`: explicit durable project-local memory; no prompt-time auto-recall or system-prompt mutation.
 - `44-notify.ts`: always-on `notify(title, message)` sends intentional, sanitized iPhone/Watch alerts through the existing backend. No lifecycle trigger, monitoring, or scheduling; see below.
 - `45-jarvis.ts`: focused `operation_jarvis_presence`, `operation_jarvis_media`, `operation_jarvis_plugs`, and `operation_jarvis_purifier` tools, plus `operation_jarvis_security` reads/L930-5 lighting and guarded `operation_jarvis_automations` cloud rules; no polling/media.
 - `46-local-pi-session-status.ts`: local session publishers. Sends lifecycle heartbeats to `jarvisd`, reporting New, Idle, Running, Compacting, or fail-closed Unknown.
@@ -166,7 +165,6 @@ Optional tool groups are loaded with `load_tools({ groups: [...] })` or `/load-t
 
 | Group | Tools |
 |---|---|
-| `memory` | `memory` |
 | `operation_jarvis` | `operation_jarvis_presence`, `operation_jarvis_plugs`, `operation_jarvis_purifier`, `operation_jarvis_media`, `operation_jarvis_security`, `operation_jarvis_automations` |
 | `github` | `github_cli` |
 | `google` | `google_workspace` |
@@ -204,7 +202,7 @@ How guidance is split:
 A lazy tool called without loading its group (for example from memory of an
 older turn) is blocked with the `load_tools` call to make.
 
-Memory is explicit: loading `memory` makes search, remember, update, forget, list, and status available. It does not recall memories automatically or change the system prompt between turns.
+There is no memory tool: durable knowledge belongs in the relevant project docs, and standing preferences in `.pi/APPEND_SYSTEM.md`.
 
 Prior Pi/JARVIS sessions are searched directly with baseline coding tools. The project-specific JSONL directory and raw-search workflow belong in ignored `.pi/APPEND_SYSTEM.md`; use `rg -l` to shortlist files, then parse/read only the relevant records.
 
