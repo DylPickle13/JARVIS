@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Wrapper: runs the appleup CLI from the project venv without changing the caller's cwd.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$HERE/.venv/bin/python"
+if [[ ! -x "$PY" ]]; then
+  echo "appleup: venv missing; run $HERE/scripts/setup.sh" >&2
+  exit 1
+fi
+export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY" -m appleup "$@"

@@ -10,6 +10,8 @@
 !/projects/jarvis-backup/*.py
 !/projects/jarvis-backup/*.json
 !/projects/jarvis-backup/*.md
+!/projects/video-upscaling/
+/projects/video-upscaling/.venv/
 !/projects/operation-jarvis/
 !/projects/operation-jarvis/**
 /projects/operation-jarvis/.env

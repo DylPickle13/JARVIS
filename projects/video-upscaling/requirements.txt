@@ -1,0 +1,4 @@
+# Scene-cut detection (numpy) and labelled comparison videos (Pillow). The upscaling itself is
+# Apple's VideoToolbox model via tools/applesr.swift (built by scripts/build.sh).
+numpy>=2.0
+pillow>=10
