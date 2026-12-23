@@ -241,7 +241,7 @@ export class DaemonBrowserManager {
     return this.request("/click", { method: "POST", body: params });
   }
 
-  async type(params: Omit<TargetParams, "text"> & { text: string; x?: number; y?: number; clear?: boolean; delayMs?: number }): Promise<{ url: string; title: string; typedCharacters: number; valueFormatted?: boolean; focusMoved?: boolean }> {
+  async type(params: Omit<TargetParams, "text"> & { text: string; x?: number; y?: number; clear?: boolean; speed?: "fast" | "human"; delayMs?: number }): Promise<{ url: string; title: string; typedCharacters: number; valueFormatted?: boolean; focusMoved?: boolean }> {
     return this.request("/type", { method: "POST", body: params });
   }
 

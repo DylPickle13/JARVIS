@@ -3,7 +3,7 @@
 // resets the connection like any other transport failure.
 export function actionDeadlineMs(path, body = {}) {
   if (path === '/scroll') return 15000;
-  if (path === '/type' && body.clear && body.delayMs === 0) return 30000;
+  if (path === '/type' && body.clear && (body.delayMs === 0 || body.speed === 'fast')) return 30000;
   return 150000;
 }
 

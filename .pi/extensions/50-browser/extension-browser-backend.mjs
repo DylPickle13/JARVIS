@@ -17,7 +17,7 @@ import { actionDeadlineMs, isLocalActionFailure, failureKind, normalizeKey } fro
 
 // Advertised to clients so new target/snapshot parameters are never sent to an
 // older bridge that would silently ignore them (e.g. type into the wrong field).
-export const BRIDGE_FEATURES = ['targets-v1', 'snapshot-v1'];
+export const BRIDGE_FEATURES = ['targets-v1', 'snapshot-v1', 'type-speed-v1'];
 
 // Fixed implementation only: callers cannot submit code to the MCP server.
 // Never adopt the seed page (which may be the extension's connection tab).

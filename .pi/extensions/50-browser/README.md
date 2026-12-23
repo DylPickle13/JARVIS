@@ -60,7 +60,7 @@ action). The wait watched only the anchor's own requests, not work tabs.
 - Element screenshots (`selector`/`ref`) scroll by script and clip a viewport
   screenshot, replacing Playwright's frame-bound stability wait.
 
-Targets and tools (gated by `features:["targets-v1","snapshot-v1"]` in
+Targets and tools (gated by `features:["targets-v1","snapshot-v1","type-speed-v1"]` in
 `/status`; the client refuses new parameters if the running bridge lacks them,
 so nothing is silently ignored, e.g. a ref-targeted type into whatever has focus):
 - `browser_snapshot`: `page.ariaSnapshot({mode:'ai'})` text tree with roles,
@@ -70,6 +70,12 @@ so nothing is silently ignored, e.g. a ref-targeted type into whatever has focus
 - `ref`, `label`, `role`+`name` and `nth` targets for click/type/upload (ref/nth
   for element screenshots). `browser_type` accepts `x`/`y` (click-to-focus).
   Strict-mode errors keep Playwright's element list and say nothing was clicked.
+- `browser_type` `speed`: `fast` equals `delayMs:0` (one-step fill with
+  `clear:true` on plain fields); `human` varies each key hold and gap, pausing
+  longer after words and punctuation (~10 characters/s). Human pauses are
+  compressed to fit the 30 s budget from roughly 300 characters; over 1,000 is
+  refused. It holds the shared bridge queue while typing. Omitted: fixed 20 ms
+  as before. `speed` and `delayMs` are mutually exclusive.
 - `screenshot:true` on open/click/type/key/scroll/wait returns the action and a
   viewport screenshot in one tool call.
 - `browser_key` `times` (1–50) and case-normalized key names (`ENTER` → `Enter`).

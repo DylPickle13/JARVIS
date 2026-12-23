@@ -1,15 +1,18 @@
 // Fixed page action, serialized into the existing MCP code tool. No external state.
-// Keep the public browser_type schema and defaults unchanged. Explicit delayMs:0
-// opts into bulk replacement; never silently change append or slow-typing semantics.
+// Defaults stay unchanged (fixed 20 ms). `speed:'fast'` equals delayMs:0, which
+// opts into bulk replacement; `speed:'human'` varies key holds and pauses.
+// Never silently change append or slow-typing semantics.
 // `focusTarget` (optional) is a Playwright locator resolved by the caller from
 // ref/label/role/selector; without it, `body.selector` is focused as before.
 export async function verifiedType(page, body, timeout, focusTarget) {
   const text = String(body.text);
-  const delay = body.delayMs === undefined ? 20 : Number(body.delayMs);
+  if (body.speed !== undefined && !['fast', 'human'].includes(body.speed)) throw new Error('Invalid typing speed (use fast or human); nothing was typed.');
+  if (body.speed !== undefined && body.delayMs !== undefined) throw new Error('Pass either speed or delayMs, not both; nothing was typed.');
+  const delay = body.speed === 'fast' ? 0 : body.delayMs === undefined ? 20 : Number(body.delayMs);
   if (!Number.isFinite(delay) || delay < 0 || delay > 1000) throw new Error('Invalid typing delay');
   // Leave headroom for extension round trips. Reject BEFORE focus/clear/input.
   if ((text.length > 1000 && !(delay === 0 && body.clear)) || text.length * delay > 30000) {
-    throw new Error('Long slow typing exceeds the safe action budget. Use delayMs:0 and clear:true for verified bulk replacement; no field was changed.');
+    throw new Error('Long slow typing exceeds the safe action budget. Use speed:"fast" (or delayMs:0) and clear:true for verified bulk replacement; no field was changed.');
   }
   const target = focusTarget || (body.selector ? page.locator(body.selector) : null);
   if (target) {
@@ -69,7 +72,20 @@ export async function verifiedType(page, body, timeout, focusTarget) {
     } else {
       if (body.clear) await element.fill('', {timeout});
       await assertFocused();
-      await page.keyboard.type(text, {delay});
+      if (body.speed === 'human') {
+        // Uneven key holds and gaps, longer after words and longest after
+        // punctuation. Planned up front and compressed to fit the 30 s budget.
+        const random = (min, max) => min + Math.random() * (max - min);
+        const chars = Array.from(normalized);
+        const keys = chars.map((char, i) => ({char, hold: random(20, 50), gap: random(20, 70)
+          + (!/\s/.test(char) ? 0 : /[.,!?;:]/.test(chars[i - 1] || '') ? random(120, 320) : random(30, 110))}));
+        const scale = Math.min(1, 30000 / keys.reduce((sum, key) => sum + key.hold + key.gap, 0));
+        for (const [i, {char, hold, gap}] of keys.entries()) {
+          await page.keyboard.type(char, {delay: Math.floor(hold * scale)});
+          // Node-side timer: the snippet VM has no setTimeout.
+          if (i < keys.length - 1) await page.waitForTimeout(Math.floor(gap * scale));
+        }
+      } else await page.keyboard.type(text, {delay});
     }
     // The value is the receipt. Segmented fields (e.g. Workday dates) move focus
     // to the next segment once complete; if keystrokes had gone elsewhere, the

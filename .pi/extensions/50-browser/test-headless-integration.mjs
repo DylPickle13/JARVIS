@@ -119,6 +119,27 @@ test('snapshot refs, label/role/nth targets and verified typing work on a real p
   assert.equal(await real.title(), 'apply-0');
 });
 
+test('speed fast fills in one step; human sends real, unevenly timed keystrokes', { skip }, async t => {
+  const { real, call } = await setup(t);
+  await real.evaluate(() => { window.keys = []; document.addEventListener('keydown', e => window.keys.push([e.key, e.timeStamp])); });
+  const text = 'Hello there, sir. Typing test.';
+  assert.equal((await call('/type', { label: 'First name', text, clear: true, speed: 'fast' })).inputMethod, 'fill');
+  assert.equal(await real.evaluate(() => window.keys.length), 0);
+  const human = await call('/type', { label: 'First name', text, clear: true, speed: 'human' });
+  assert.deepEqual([human.inputMethod, human.valueVerified], ['keyboard', true]);
+  assert.equal(await real.inputValue('#first'), text);
+  // clear:true empties the field with one Delete press before typing starts.
+  const [cleared, ...keys] = await real.evaluate(() => window.keys);
+  assert.equal(cleared[0], 'Delete');
+  assert.equal(keys.map(([key]) => key).join(''), text);
+  const times = keys.map(([, time]) => time);
+  const gaps = times.slice(1).map((time, i) => time - times[i]);
+  assert(Math.min(...gaps) >= 30, `keys arrive separately: ${Math.min(...gaps)}`);
+  assert(Math.max(...gaps) - Math.min(...gaps) > 60, 'gaps are uneven');
+  t.diagnostic(`human: ${(1000 * gaps.length / (times.at(-1) - times[0])).toFixed(1)} chars/s, gaps ${Math.round(Math.min(...gaps))}-${Math.round(Math.max(...gaps))} ms`);
+  assert.equal((await call('/type', { label: 'Phone', text: '2898923769', clear: true, speed: 'human' })).valueFormatted, true);
+});
+
 test('uncertain typing fences mutations but still allows inspection, until reselection', { skip }, async t => {
   const { b, call } = await setup(t);
   await assert.rejects(call('/type', { label: 'Shout', text: 'abc', clear: true }), /JARVIS_INPUT_UNCERTAIN/);

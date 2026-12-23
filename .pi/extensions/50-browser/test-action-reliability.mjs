@@ -15,7 +15,8 @@ function inputFixture({value='old',tag='TEXTAREA',type='text',start=0,end=0,tran
   const page={
     evaluateHandle:async fn=>{assert.equal(vm.runInNewContext(`(${fn})()`,{document}),e);return handle;},
     locator:()=>({focus:async()=>events.push(['focus'])}),
-    keyboard:{type:async(text,{delay})=>{events.push(['keyboard',text.length,delay]);e.value=transform(e.value.slice(0,e.selectionStart)+text+e.value.slice(e.selectionEnd));}},
+    keyboard:{type:async(text,{delay})=>{events.push(['keyboard',text.length,delay]);e.value=transform(e.value.slice(0,e.selectionStart)+text+e.value.slice(e.selectionEnd));e.selectionStart=e.selectionEnd=e.selectionStart+text.length;}},
+    waitForTimeout:async ms=>{events.push(['wait',ms]);},
   };
   return {page,e,document,events};
 }
@@ -36,6 +37,45 @@ test('explicit slow typing remains available and verified',async()=>{
   const result=await verifiedType(f.page,{text:'ab',delayMs:80},10000);
   assert.equal(result.inputMethod,'keyboard');assert.equal(result.valueVerified,true);
   assert.deepEqual(f.events,[['keyboard',2,80],['dispose']]);
+});
+test('speed:fast is the bulk fill with clear and zero-delay keys without it',async()=>{
+  const f=inputFixture();
+  assert.equal((await verifiedType(f.page,{text:'x'.repeat(9000),clear:true,speed:'fast'},10000)).inputMethod,'fill');
+  assert.deepEqual(f.events,[['fill',9000,10000],['dispose']]);
+  const g=inputFixture({value:'abc',start:1,end:2});
+  await verifiedType(g.page,{text:'XY',speed:'fast'},10000);
+  assert.equal(g.e.value,'aXYc');assert.deepEqual(g.events,[['keyboard',2,0],['dispose']]);
+  assert.equal(actionDeadlineMs('/type',{clear:true,speed:'fast'}),30000);
+  assert.equal(actionDeadlineMs('/type',{clear:true,speed:'human'}),150000);
+});
+test('speed:human varies holds and gaps, pauses after words/punctuation and verifies the value',async()=>{
+  const text='Hello there, sir. Caf\u00e9 \u{1F600} ok';
+  const f=inputFixture();
+  const result=await verifiedType(f.page,{text,clear:true,speed:'human'},10000);
+  assert.equal(f.e.value,text);assert.equal(result.valueVerified,true);assert.equal(result.inputMethod,'keyboard');
+  const chars=Array.from(text),holds=f.events.filter(e=>e[0]==='keyboard').map(e=>e[2]),gaps=f.events.filter(e=>e[0]==='wait').map(e=>e[1]);
+  assert.equal(holds.length,chars.length);assert.equal(gaps.length,chars.length-1);
+  assert.ok(new Set(holds).size>3&&new Set(gaps).size>3,'timing is not uniform');
+  assert.ok(holds.every(ms=>ms>=20&&ms<=50));
+  gaps.forEach((ms,i)=>{
+    const [min,max]=chars[i]!==' ' ? [20,70] : /[.,]/.test(chars[i-1]) ? [140,390] : [50,180];
+    assert.ok(ms>=min&&ms<=max,`gap ${i} was ${ms}`);
+  });
+});
+test('speed:human compresses pauses to the 30 s budget and normalizes line endings',async()=>{
+  const f=inputFixture();
+  await verifiedType(f.page,{text:'a b '.repeat(250),clear:true,speed:'human'},10000);
+  const total=f.events.reduce((sum,e)=>sum+(e[0]==='keyboard' ? e[2] : e[0]==='wait' ? e[1] : 0),0);
+  assert.ok(total<=30000&&total>25000,`total ${total}`);
+  const g=inputFixture();await verifiedType(g.page,{text:'one\r\ntwo',clear:true,speed:'human'},10000);
+  assert.equal(g.e.value,'one\ntwo');
+  const h=inputFixture();await verifiedType(h.page,{text:'',clear:true,speed:'human'},10000);assert.equal(h.e.value,'');
+});
+test('invalid, conflicting or oversized speed requests fail before any focus or input',async()=>{
+  for(const [body,pattern] of [[{text:'x',speed:'ludicrous'},/Invalid typing speed.*nothing was typed/],[{text:'x',speed:'human',delayMs:5},/not both.*nothing was typed/],[{text:'x'.repeat(1001),clear:true,speed:'human'},/safe action budget/]]) {
+    const f=inputFixture();await assert.rejects(verifiedType(f.page,{selector:'#field',...body},10000),pattern);
+    assert.deepEqual(f.events,[]);assert.equal(f.e.value,'old');
+  }
 });
 test('oversized default/slow/unbounded append fails before any focus, clear or input',async()=>{
   for(const body of [{text:'x'.repeat(4539),clear:true},{text:'x'.repeat(4539),delayMs:0},{text:'x'.repeat(40),delayMs:1000,clear:true}]) {

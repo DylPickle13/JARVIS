@@ -65,7 +65,7 @@ test('client preserves typed recovery metadata without retrying a failed mutatio
 });
 
 // Fetch fake for tool-level tests: records paths/bodies, answers like the bridge.
-async function toolFixture(t, { features = ['targets-v1', 'snapshot-v1'] } = {}) {
+async function toolFixture(t, { features = ['targets-v1', 'snapshot-v1', 'type-speed-v1'] } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'browser-tools-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, 'token'), 'test-token');
@@ -102,7 +102,7 @@ async function toolFixture(t, { features = ['targets-v1', 'snapshot-v1'] } = {})
 test('new target parameters are never sent to a bridge that does not advertise them', async t => {
   const f = await toolFixture(t);
   f.state.features = undefined; // an older bridge omits the field entirely
-  for (const [name, params] of [['browser_type', { text: 'x', ref: 'e5' }], ['browser_click', { label: 'Email' }], ['browser_type', { text: 'x', x: 1, y: 2 }],
+  for (const [name, params] of [['browser_type', { text: 'x', ref: 'e5' }], ['browser_click', { label: 'Email' }], ['browser_type', { text: 'x', x: 1, y: 2 }], ['browser_type', { text: 'x', speed: 'human' }],
     ['browser_upload', { path: '/tmp/x', nth: 1 }], ['browser_key', { key: 'Tab', times: 3 }], ['browser_snapshot', {}]]) {
     await assert.rejects(f.call(name, params), /does not support .*No action performed/, name);
   }
@@ -115,6 +115,14 @@ test('new target parameters are never sent to a bridge that does not advertise t
   f.state.features = ['targets-v1', 'snapshot-v1'];
   await f.call('browser_type', { text: 'x', ref: 'e5' });
   assert.deepEqual(f.calls.at(-1), { path: '/type', body: { text: 'x', ref: 'e5' } });
+});
+
+test('typing speed is forwarded, and conflicts with delayMs before any bridge call', async t => {
+  const f = await toolFixture(t);
+  await assert.rejects(f.call('browser_type', { text: 'x', speed: 'fast', delayMs: 5 }), /not both.*No action performed/);
+  assert.equal(f.calls.length, 0);
+  await f.call('browser_type', { text: 'x', selector: '#a', speed: 'human' });
+  assert.deepEqual(f.calls.at(-1), { path: '/type', body: { text: 'x', selector: '#a', speed: 'human' } });
 });
 
 test('screenshot:true returns the action and a screenshot in one tool call', async t => {

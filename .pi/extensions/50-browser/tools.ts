@@ -6,6 +6,7 @@ import { truncate } from "../lib/text";
 import type { DaemonBrowserManager as BrowserManager } from "./daemon-browser-manager";
 
 const MouseButton = ["left", "right", "middle"] as const;
+const TypeSpeed = ["fast", "human"] as const;
 const ScrollDirection = ["up", "down", "left", "right"] as const;
 const LoadState = ["load", "domcontentloaded", "networkidle"] as const;
 const TabsAction = ["list", "switch", "close", "release"] as const;
@@ -209,12 +210,15 @@ export function registerBrowserTools(pi: ExtensionAPI, getBrowser: (ctx: Extensi
       y: Type.Optional(Type.Number({ description: "Optional viewport y of the field to click before typing (with x)." })),
       exact: Type.Optional(Type.Boolean({ description: "Require exact label/name match." })),
       clear: Type.Optional(Type.Boolean({ description: "Select all and clear current field contents before typing." })),
-      delayMs: Type.Optional(Type.Number({ description: "Per-character typing delay in ms. Defaults to a human-like random delay." })),
+      speed: Type.Optional(StringEnum(TypeSpeed, { description: "fast: as quickly as possible (with clear:true, plain fields are filled in one step). human: varied keystroke timing with pauses between words and after punctuation, about 10 characters/s, max 1000 characters; use for autocomplete, search-as-you-type or masked fields that miss quick input. Omit for quick, even keystrokes." })),
+      delayMs: Type.Optional(Type.Number({ description: "Exact fixed per-character delay in ms (default 20). Do not combine with speed." })),
       screenshot: ScreenshotField,
     }),
     async execute(_id, params, signal, onUpdate, ctx) {
       if (signal?.aborted) throw new Error("browser_type cancelled");
+      if (params.speed !== undefined && params.delayMs !== undefined) throw new Error("Pass either speed or delayMs, not both. No action performed.");
       const browser = getBrowser(ctx);
+      if (params.speed !== undefined) await browser.requireFeature("type-speed-v1");
       if (usesNewTargets(params) || params.x !== undefined || params.y !== undefined) await browser.requireFeature("targets-v1");
       onUpdate?.({ content: [{ type: "text", text: `Typing ${String(params.text).length} characters...` }] });
       await pace();
