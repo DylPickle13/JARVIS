@@ -18,6 +18,7 @@ from health import HealthMonitor
 from backend import clean_environment
 from tmux_runtime import command as tmux_command
 import codex_quota
+import glass
 import provider_quotas
 import pi_update
 from core import ROOT, SOCKET, StatusFeed, GROUPS, ensure_group, session_group, tmux, prepare_workspace
@@ -33,46 +34,55 @@ STATE_ICONS = {'running': '●', 'compacting': '●', 'idle': '●',
                'new': '○', 'offline': '×', 'unknown': '?'}
 ASCII_STATE_ICONS = {'running': '*', 'compacting': '*', 'idle': '.',
                      'new': 'o', 'offline': 'x', 'unknown': '?'}
-HINTS = (('F10 Restart', 'Ctrl + ←/→ Switch'),
-         ('F10', 'Ctrl + ←/→'), ('F10 Restart',), ())
+# Each hint is (key, label) so the key can stand out from what it does.
+HINTS = ((('F10', ' Restart'), ('Ctrl + ←/→', ' Switch')),
+         (('F10', ''), ('Ctrl + ←/→', '')), (('F10', ' Restart'),), ())
 DIVIDER_STYLE = '#[norange,fg=#8a8a8a,bg=#1e1e1e,nobold,nounderscore]'
 HINT_STYLE = '#[norange,fg=colour245,bg=#1e1e1e,nobold,nounderscore]'
 QUOTA_OPTION = '@pi-desk-codex-quota'
 
 
-def footer_candidates(quota, pi=None):
-    # Quota outranks the Pi update label, which outranks hints; none of them
-    # ever consumes space belonging to session tabs.
+def footer_choices(quota, pi=None):
+    """(cells, sections), longest first; a section is (click range, segments).
+
+    Quota outranks the Pi update label, which outranks hints; none of them ever
+    consumes space belonging to session tabs. Cells include one at each end and
+    three between sections.
+    """
     choices = provider_quotas.label_segments(quota) if quota is not None else ()
     click = 'quotas' if provider_quotas.is_bundle(quota) else 'codex'
     pi_label = pi_update.label_segments(pi)
     for segments in (*choices, ()):
-        label = ''.join(text for text, _ in segments)
         for update in ((pi_label, ()) if pi_label else ((),)):
-            update_text = ''.join(text for text, _ in update)
             for hints in HINTS:
-                style = '#[align=right,norange,fg=colour245,bg=#1e1e1e,nobold,nounderscore]'
                 sections = []
-                if update_text:
-                    sections.append('#[range=user|piupdate]' + ''.join(
-                        f'#[fg={foreground}]{text}' for text, foreground in update)
-                        + '#[norange]' + HINT_STYLE)
-                if label:
-                    # status-format passes through strftime: literal % must be %%.
-                    escaped = ''.join(f'#[fg={foreground}]' + text.replace('%', '%%')
-                                      for text, foreground in segments)
-                    sections.append(f'#[range=user|{click},fg={codex_quota.GREY}]{escaped}'
-                                    + HINT_STYLE)
-                sections.extend(HINT_STYLE + hint for hint in hints)
-                divider = DIVIDER_STYLE + ' ┃ '
-                leading = trailing = ' ' if sections else ''
-                size = (len(update_text) + len(label) + sum(map(len, hints))
-                        + 3 * max(0, len(sections) - 1) + len(leading) + len(trailing))
-                yield size, style + leading + divider.join(sections) + trailing
+                if update:
+                    sections.append(('piupdate', update))
+                if segments:
+                    sections.append((click, segments))
+                sections.extend((None, ((key, glass.KEY), (label, codex_quota.GREY)))
+                                for key, label in hints)
+                size = sum(len(text) for _, section in sections for text, _ in section)
+                yield size + max(0, 3 * len(sections) - 1), sections
 
 
-def footer(available, quota, pi=None):
-    return next(markup for size, markup in footer_candidates(quota, pi) if size <= available)
+def footer_candidates(quota, pi=None):
+    """Flat markup for legacy groups, which size their header with formats."""
+    for size, sections in footer_choices(quota, pi):
+        rendered = []
+        for target, segments in sections:
+            if target is None:
+                rendered.append(HINT_STYLE + ''.join(text for text, _ in segments))
+                continue
+            # status-format passes through strftime: literal % must be %%.
+            label = ''.join(f'#[fg={foreground}]' + text.replace('%', '%%')
+                            for text, foreground in segments)
+            style = '' if target == 'piupdate' else f',fg={codex_quota.GREY}'
+            reset = '#[norange]' if target == 'piupdate' else ''
+            rendered.append(f'#[range=user|{target}{style}]{label}{reset}' + HINT_STYLE)
+        edge = ' ' if sections else ''
+        yield size, ('#[align=right,norange,fg=colour245,bg=#1e1e1e,nobold,nounderscore]'
+                     + edge + (DIVIDER_STYLE + ' ┃ ').join(rendered) + edge)
 
 
 def brand_marker(pi):
@@ -84,7 +94,7 @@ def brand_marker(pi):
     return (f'#[range=user|piupdate,fg={color}]{glyph}#[norange,fg=#D183E8] ', 2)
 
 VIEWER_STATUS_FORMAT = ('#{session_name}\t#{window_width}\t'
-                        '#{@pi-desk-capacity}\t#{@pi-desk-session}')
+                        '#{@pi-desk-capacity}\t#{@pi-desk-session}\t#{@pi-desk-caps}')
 FOCUS_FORMAT = ('#{session_name}\t#{window_width}\t#{@pi-desk-capacity}\t'
                 '#{@pi-desk-min-columns}\t#{@pi-desk-changing}\t#{window_index}\t'
                 '#{P:#{pane_index}:#{@pi-desk-session}:#{pane_dead}|}')
@@ -214,7 +224,8 @@ def tab_style(number, visible):
     return background, foreground, attributes
 
 
-def status_indicator(state, frame, background):
+def status_icon(state, frame):
+    """(glyph, flat colour) for a lifecycle state in this animation frame."""
     color = COLORS.get(state, COLORS['unknown'])
     color = f'colour{color}' if isinstance(color, int) else color
     mode = os.environ.get('PI_DESK_SPINNER', 'unicode')
@@ -224,6 +235,11 @@ def status_indicator(state, frame, background):
         frames = ASCII_SPINNER_FRAMES if mode == 'ascii' else SPINNER_FRAMES
         # Both busy states match Pi; lifecycle colour distinguishes compaction.
         glyph = frames[frame % len(frames)]
+    return glyph, color
+
+
+def status_indicator(state, frame, background):
+    glyph, color = status_icon(state, frame)
     # Indicators and padding share the flat header background. Number-only focus
     # decoration must never leak into lifecycle glyphs or neighbouring controls.
     return f'#[fg={color},bg={background},nobold,nounderscore]{glyph} '
@@ -257,59 +273,148 @@ def selector(states, *, frame=0, quota=None, pi=None):
     return ''.join(parts)
 
 
-def responsive_selector(states, width, count, selected, *, frame=0, quota=None, pi=None):
-    """Fit actual terminal cells; retain clickable numbers even on tiny displays."""
+def responsive_selector(states, width, count, selected, *, frame=0, quota=None, pi=None,
+                        caps='square'):
+    """Fit actual terminal cells; retain clickable numbers even on tiny displays.
+
+    Capsule ends only ever use blank cells: padding, separators or the free gap.
+    """
     width = max(1, width)
+    pen = glass.Pen(width, caps)
     compact = width < 100
-    brand = ' PI-DESK ' if width >= 30 else ''
-    tab_width = 4 if compact else 6
-    separator = '┃' if compact else ' ┃ '
+    brand = glass.brand(width)
+    pad = 0 if compact else 1
+    tab_width = 4 + 2 * pad
+    separator = 1 + 2 * pad
     boundaries = tuple(n for n in range(1, 10) if count > 1 and n % count == 0)
-    total = len(brand) + 10 * tab_width + len(boundaries) * len(separator)
+    total = len(brand) + 10 * tab_width + len(boundaries) * separator
     # Decoration must not turn an otherwise complete tab row into sliding tabs.
-    # The update glyph outranks the divider: it is the only always-visible cue.
-    marker, marker_width = brand_marker(pi) if brand else ('', 0)
-    if marker and total + marker_width > width:
-        marker, marker_width = '', 0
-    total += marker_width
-    brand_divider = '┃ ' if brand and total + 2 <= width else ''
-    total += len(brand_divider)
+    # The update glyph outranks spacing: it is the only always-visible cue.
+    marker = pi_update.glyph(pi) if brand and total + 2 <= width else None
+    first = len(brand) + (2 if marker else 0)
+    total += 2 if marker else 0
+    if brand and total + 2 <= width:
+        first += 2
+        total += 2
+    # Mid-strip fill covers the cells a growing window exposes before redrawing.
+    parts = [f'#[align=left,norange,fill={pen.shade(width // 2, glass.STRIP)}]']
+    if width < 4:
+        # Too narrow for tabs: just the focused number, with no clipped indicator.
+        label = f'{selected:02d}' if width >= 2 else str(selected % 10)
+        parts += [f'#[range=user|{selected}]', pen.text(0, label, glass.KEY, glass.BEAD), '#[norange]']
+        return ''.join(parts) + gap(pen, len(label), width)
+
     numbers = list(range(1, 11))
     overflow = total > width
-    if width < 4:
-        numbers, boundaries, overflow = [selected], (), False
-    elif overflow:
+    before = after = False
+    if overflow:
         # Reserve cells for explicit hidden-tab indicators; omit group separators.
         available = max(1, (width - len(brand) - 2) // tab_width)
-        first = max(1, min(selected - available // 2, 11 - available))
-        numbers = list(range(first, min(11, first + available)))
+        start = max(1, min(selected - available // 2, 11 - available))
+        numbers = list(range(start, min(11, start + available)))
         boundaries = ()
-    parts = [f'#[align=left,norange,fg=#D183E8,bg=#1e1e1e,nobold,nounderscore]{brand}{marker}']
-    if brand_divider:
-        parts.append('#[fg=#8a8a8a]' + brand_divider)
-    used = len(brand) + marker_width + len(brand_divider)
-    if overflow and numbers[0] > 1 and used + len(numbers) * tab_width < width:
-        parts.append('#[fg=colour245]‹')
-        used += 1
+        before = numbers[0] > 1 and first + len(numbers) * tab_width < width
+        after = numbers[-1] < 10 and first + before + len(numbers) * tab_width < width
+    groups = [[]]
     for n in numbers:
-        visible = '#{&&:#{e|>=:' + str(n) + ',#{@pi-desk-first}},#{e|<=:' + str(n) + ',#{@pi-desk-end}}}'
-        bg, fg, attributes = tab_style(n, visible)
-        # Below four columns show just the selected number (no clipped indicator).
-        label = f'{n:02d}' if width >= 2 else str(n % 10)
-        dot = '' if width < 4 else status_indicator(states.get(str(n)), frame, bg)
-        padding = '' if compact else ' '
-        parts.append(f'#[range=user|{n},bg={bg},fg={fg},nobold,nounderscore]{padding}'
-                     f'#[{attributes}]{label}#[nobold,nounderscore]{padding}{dot}'
-                     '#[norange,bg=#1e1e1e,nobold,nounderscore]')
-        used += len(label) + 2 * len(padding) + (2 if dot else 0)
+        groups[-1].append(n)
         if n in boundaries:
-            parts.append('#[fg=#8a8a8a]' + separator)
-            used += len(separator)
-    if overflow and numbers[-1] < 10 and used < width:
-        parts.append('#[fg=colour245]›')
-        used += 1
-    parts.append(footer(width - used, quota, pi))
+            groups.append([])
+    tabs_end = (first + before + len(numbers) * tab_width + after
+                + (len(groups) - 1) * separator)
+    size, sections = next(choice for choice in footer_choices(quota, pi)
+                          if choice[0] <= width - tabs_end)
+
+    if brand:
+        written = len(brand) - 1
+        parts.append(pen.text(0, brand[:-1], glass.BRAND, glass.STRIP))
+        if marker:
+            glyph, color = marker
+            parts += [pen.text(written, ' ', glass.INK, glass.STRIP), '#[range=user|piupdate]',
+                      pen.text(written + 1, glyph, glass.tone(color), glass.STRIP), '#[norange]']
+            written += 2
+        parts.append(pen.text(written, ' ' * (first - 1 - written), glass.INK, glass.STRIP))
+
+    def tab(n, x, surface, ink, focusable, closes):
+        # tmux picks the branch, so the bead follows focus without Python. In a
+        # grouped header the whole capsule is a branch too: escape its commas.
+        nested = len(groups) > 1
+        label = pen.text(x, ' ' * pad + f'{n:02d}' + ' ' * pad, ink, surface, nested or focusable)
+        if focusable:
+            bead = pen.text(x + pad, f'{n:02d}', glass.KEY, glass.BEAD, True)
+            if pad:
+                bead = (pen.cap(x, 'left', glass.BEAD, surface, True) + bead
+                        + pen.cap(x + 3, 'right', glass.BEAD, surface, True))
+            label = '#{?#{==:#{@pi-desk-session},' + str(n) + '},' + bead + ',' + label + '}'
+        x += 2 + 2 * pad
+        icon, color = status_icon(states.get(str(n)), frame)
+        icon = pen.text(x, icon if closes else icon + ' ', glass.tone(color), surface, nested)
+        if closes:
+            icon += pen.cap(x + 1, 'right', surface, glass.STRIP, nested)
+        return f'#[range=user|{n}]{label}{icon}#[norange]'
+
+    def capsule(members, x, borrow, surface, ink=None, focusable=True):
+        """One group of tabs. borrow: the last tab's own blank is the closing cap."""
+        nested = len(groups) > 1
+        painted = [pen.cap(x - 1, 'left', surface, glass.STRIP, nested)] if x else []
+        if before:
+            painted.append(pen.text(x, '‹', glass.DIM, surface, nested))
+            x += 1
+        for n in members:
+            painted.append(tab(n, x, surface, ink or visible_ink(n), focusable,
+                               borrow and n == members[-1]))
+            x += tab_width
+        if after:
+            painted.append(pen.text(x, '›', glass.DIM, surface, nested))
+            x += 1
+        if not borrow and x < width:
+            painted.append(pen.cap(x, 'right', surface, glass.STRIP, nested))
+        return ''.join(painted)
+
+    x = first
+    for members in groups:
+        end = x + before + len(members) * tab_width + after
+        last = members is groups[-1]
+        # Compact tabs, or a header with no free cell left, close in their blank.
+        borrow = not after and (compact or (last and size == width - end))
+        if len(groups) == 1:
+            # One capsule for every tab: visible sessions differ by ink alone.
+            parts.append(capsule(members, x, borrow, glass.PLAIN))
+        else:
+            focused = ('#{&&:#{e|>=:#{@pi-desk-session},' + str(members[0]) + '},'
+                       '#{e|<=:#{@pi-desk-session},' + str(members[-1]) + '}}')
+            parts.append('#{?' + focused + ',' + capsule(members, x, borrow, glass.LIT, glass.INK)
+                         + ',' + capsule(members, x, borrow, glass.PLAIN, glass.DIM, False) + '}')
+        used = end if borrow else min(end + 1, width)
+        if not last:
+            x = end + separator
+            parts.append(pen.text(used, ' ' * (x - 1 - used), glass.INK, glass.STRIP))
+    parts.append(gap(pen, used, width - size))
+    if sections:
+        parts.append('#[align=right,norange]' + pen.sections(width - size, sections))
     return ''.join(parts)
+
+
+def visible_ink(n):
+    return ('#{?#{&&:#{e|>=:' + str(n) + ',#{@pi-desk-first}},#{e|<=:' + str(n)
+            + ',#{@pi-desk-end}}},#' + glass.INK + ',#' + glass.DIM + '}')
+
+
+def gap(pen, start, end):
+    """Bare strip, centred so a shrinking window trims it before any label."""
+    return '#[align=centre,norange]' + pen.text(start, ' ' * (end - start), glass.INK, glass.STRIP)
+
+
+def quota_rows(quota, width, caps):
+    """Extra row(s) when the tab row cannot fit even the compact quota label."""
+    pen, rows = glass.Pen(width, caps), []
+    for segments in provider_quotas.row_segments(quota, width):
+        size = provider_quotas.cells(segments)
+        ends = size + 2 <= width
+        rows.append('#[align=left,norange]'
+                    + pen.sections(0, ((None, segments),), ends)
+                    + pen.text(size + 2 * ends, ' ' * (width - size - 2 * ends), glass.INK, glass.STRIP))
+    return tuple(rows)
 
 
 def apply_status_commands(commands):
@@ -350,16 +455,16 @@ def render_viewers(states, frame, previous, warning=None, *, session_rows=None,
     current = {}
     for row in session_rows.splitlines():
         fields = row.split('\t')
-        if len(fields) != 4:
+        if len(fields) != 5:
             continue
-        name, width, count, selected = fields
-        if (not workspace.is_viewer(name) or not all(v.isdecimal() for v in fields[1:])
+        name, width, count, selected, caps = fields
+        if (not workspace.is_viewer(name) or not all(v.isdecimal() for v in fields[1:4])
                 or int(count) not in (1, 2, 3) or int(selected) not in range(1, 11)):
             continue
         bar = responsive_selector(states, int(width), int(count), int(selected), frame=frame,
-                                  quota=quota, pi=pi)
+                                  quota=quota, pi=pi, caps=caps)
         if provider_quotas.is_bundle(quota):
-            extra = () if 'range=user|quotas' in bar else provider_quotas.status_rows(quota, int(width))
+            extra = () if 'range=user|quotas' in bar else quota_rows(quota, int(width), caps)
             current[name] = (bar, *extra, *((warning,) if warning else ()))
         else:
             current[name] = (bar, warning)
@@ -422,7 +527,7 @@ def persist_selection(*, include_viewers=False):
 def configuration_version():
     import hashlib
     digest = hashlib.sha256(str(ROOT).encode())
-    for name in ('desktop.py', 'native_navigation.py', 'core.py', 'layout.py',
+    for name in ('desktop.py', 'glass.py', 'native_navigation.py', 'core.py', 'layout.py',
                  'workspace.py', 'navigate.py', 'codex_quota.py', 'provider_quotas.py',
                  'pi_update.py', 'config/tmux.conf'):
         digest.update((ROOT / name).read_bytes())

@@ -15,6 +15,7 @@ import install
 import provider_quotas
 import status_stream
 from test_codex_quota import sample, plain_text
+from test_glass import legible, row_cells
 
 
 class ProviderQuotaTests(unittest.TestCase):
@@ -183,25 +184,25 @@ class DualQuotaTmuxTests(unittest.TestCase):
         previous = {}
         for width in (184, 80, 40, 120, 184):
             current = desktop.render_viewers({}, 0, previous, '',
-                session_rows=f'{self.name}\t{width}\t1\t5\n', quota=self.value)
+                session_rows=f'{self.name}\t{width}\t1\t5\tround\n', quota=self.value)
             rows = current[self.name]
-            expanded = [core.tmux('display-message', '-p', '-t', self.name + ':0', '-F', row).stdout.rstrip('\n')
-                        for row in rows]
-            text = ' '.join(plain_text(row) for row in expanded)
+            expanded = [row_cells(core.tmux('display-message', '-p', '-t', self.name + ':0', '-F', row)
+                                  .stdout.rstrip('\n')) for row in rows]
+            text = ' '.join(legible(row) for row in expanded)
             for percent in ('68%', '91%', '98%'):
                 self.assertIn(percent, text)
             self.assertEqual((text.count('>_'), text.count('✻')), (1, 1))
             # Resets drop only as the last inline step; extra rows keep them.
             self.assertIn(text.count('↻'), (0, 4) if len(rows) == 1 else (4,))
             for row in expanded:
-                self.assertLessEqual(len(plain_text(row)), width)
+                self.assertEqual(len(row), width)
             self.assertEqual(core.tmux('show-options', '-v', '-t', self.name, 'status').stdout.strip(),
                              str(len(rows)) if len(rows) > 1 else 'on')
             previous = current
         self.assertEqual(core.tmux('list-panes', '-t', self.name, '-F', '#{pane_id}:#{pane_pid}').stdout, pane)
 
     def test_warning_keeps_separate_row_and_idle_does_not_rewrite(self):
-        rows = f'{self.name}\t80\t1\t5\n'
+        rows = f'{self.name}\t80\t1\t5\tround\n'
         first = desktop.render_viewers({}, 0, {}, 'Test warning', session_rows=rows, quota=self.value)
         self.assertEqual(first[self.name][-1], 'Test warning')
         self.assertLessEqual(len(first[self.name]), 4)

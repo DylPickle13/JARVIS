@@ -111,12 +111,12 @@ def markup(segments):
             + ''.join('#[fg=' + color + ']' + text.replace('%', '%%') for text, color in segments))
 
 
-def status_rows(value, width, now=None):
+def row_segments(value, width, now=None):
     """Extra row(s) when the tab row cannot fit even the compact quota label."""
     now = now or dt.datetime.now(dt.timezone.utc)
     for segments in label_segments(value, now):
         if cells(segments) <= width:
-            return (markup(segments),)
+            return (segments,)
     rows = []
     for key, _, _ in PROVIDERS:
         choices = [provider_segments(key, value, now, precision) for precision in PRECISIONS]
@@ -128,8 +128,12 @@ def status_rows(value, width, now=None):
         for text, color in segments:
             bounded.append((text[:remaining], color))
             remaining = max(0, remaining - len(text))
-        rows.append(markup(bounded))
+        rows.append(tuple(bounded))
     return tuple(rows)
+
+
+def status_rows(value, width, now=None):
+    return tuple(markup(segments) for segments in row_segments(value, width, now))
 
 
 def details(value, now=None):

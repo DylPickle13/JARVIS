@@ -20,10 +20,17 @@ import uuid
 import backend
 import core
 import desktop
+import glass
 import layout
 import native_navigation
 import navigate
 import workspace
+from test_glass import legible, row_cells, screen, targets
+
+
+def rgb(layer, color):
+    """SGR bytes for a foreground (38) or background (48) hex colour."""
+    return f'{layer};2;'.encode() + ';'.join(str(int(color[i:i + 2], 16)) for i in (1, 3, 5)).encode()
 
 
 class LayoutTests(unittest.TestCase):
@@ -95,37 +102,35 @@ class LayoutTests(unittest.TestCase):
         for width in (80, 99, 100, 184):
             for count, separators in ((1, 0), (2, 4), (3, 3)):
                 with self.subTest(width=width, count=count):
-                    bar = desktop.responsive_selector({}, width, count, 5)
-                    tabs = bar.split('#[align=right', 1)[0]
-                    self.assertEqual(tabs.count('┃'), separators + 1)
-                    self.assertEqual(tabs.count('#[fg=#8a8a8a]'), separators + 1)
-                    self.assertNotIn('│', bar)
-                    self.assertNotIn('fg=colour238', bar)
-                    for n in range(1, 11):
-                        self.assertIn(f'range=user|{n},', bar)
+                    row = screen(desktop.responsive_selector({}, width, count, 5, caps='round'), 5, count)
+                    tabs = row[:max(x for x, cell in enumerate(row) if cell.range == '10')]
+                    capsules = [cell for cell in tabs if cell.text == glass.CAPS['left']
+                                and cell.fg != glass.BEAD]
+                    self.assertEqual(len(capsules), separators + 1)
+                    self.assertEqual(targets(row), [str(n) for n in range(1, 11)])
         self.assertIn('‹', desktop.responsive_selector({}, 30, 1, 10))
         self.assertIn('›', desktop.responsive_selector({}, 30, 1, 1))
 
     def test_title_divider_never_hides_a_session_tab(self):
         for count, last_plain_width in ((1, 49), (2, 53), (3, 52)):
             for width in (last_plain_width, last_plain_width + 1, last_plain_width + 2):
-                bar = desktop.responsive_selector({}, width, count, 5)
-                tabs = bar.split('#[align=right', 1)[0]
-                self.assertEqual(re.findall(r'range=user\|(\d+),', tabs),
-                                 [str(n) for n in range(1, 11)])
-                self.assertEqual('PI-DESK #[fg=#8a8a8a]┃ ' in tabs,
+                row = screen(desktop.responsive_selector({}, width, count, 5), 5, count)
+                self.assertEqual(targets(row), [str(n) for n in range(1, 11)])
+                # The two spare cells separate the title only once they are free.
+                self.assertEqual(legible(row).startswith(' PI-DESK   01'),
                                  width == last_plain_width + 2)
         for width in (1, 20, 29, 30, 40):
-            bar = desktop.responsive_selector({}, width, 3, 5)
-            self.assertNotIn('PI-DESK #[fg=#8a8a8a]┃ ', bar)
-            self.assertIn('range=user|5,', bar)
+            row = screen(desktop.responsive_selector({}, width, 3, 5), 5, 3)
+            self.assertNotIn('PI-DESK   ', legible(row))
+            self.assertIn('5', targets(row))
 
     def test_header_indicators_rotate_in_all_widths(self):
         states = {'1': 'running', '2': 'compacting', '3': 'idle'}
         for width in (4, 30, 80, 99, 100, 184):
             start = desktop.responsive_selector(states, width, 3, 1)
             next_frame = desktop.responsive_selector(states, width, 3, 1, frame=2)
-            self.assertEqual(start.replace('nounderscore]⠋', 'nounderscore]⠹'), next_frame)
+            self.assertIn('⠋', start)
+            self.assertEqual(start.replace('⠋', '⠹'), next_frame)
         for width in (1, 2, 3):
             self.assertEqual(desktop.responsive_selector(states, width, 1, 1),
                              desktop.responsive_selector(states, width, 1, 1, frame=2))
@@ -512,7 +517,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(sum(call.args[0] == 'source-file' for call in calls.call_args_list), 2)
         self.assertFalse(Path(failed[0]).exists())
         self.assertEqual(feed.close.call_count, 2)
-        self.assertIn('range=user|5,', core.tmux('show-options', '-Av', '-t', name,
+        self.assertIn('range=user|5]', core.tmux('show-options', '-Av', '-t', name,
                                                'status-format[0]').stdout)
 
     def test_warm_regrouping_batches_mutations_and_equalizes_once(self):
@@ -724,8 +729,8 @@ class WorkspaceTests(unittest.TestCase):
                     desktop.choose(number, client.pid)
                     for option, expected in (('pane-border-lines', 'heavy'),
                                              ('pane-border-indicators', 'off'),
-                                             ('pane-border-style', 'fg=#8a8a8a,bg=#1e1e1e'),
-                                             ('pane-active-border-style', 'fg=#8a8a8a,bg=#1e1e1e')):
+                                             ('pane-border-style', 'fg=#5d5372,bg=#1e1e1e'),
+                                             ('pane-active-border-style', 'fg=#5d5372,bg=#1e1e1e')):
                         self.assertEqual(core.tmux('show-options', '-wAv', '-t', target,
                                                   option).stdout.strip(), expected)
                     panes = core.tmux('list-panes', '-t', target,
@@ -734,9 +739,10 @@ class WorkspaceTests(unittest.TestCase):
                         pane_id, session = pane.split(':')
                         label = core.tmux('display-message', '-p', '-t', pane_id,
                                           border_format).stdout.strip()
-                        style = ('#[fg=#ffffff,bg=#8D4CA3,bold]' if int(session) == number
-                                 else '#[fg=#ffffff,bg=#1e1e1e,nobold]')
-                        self.assertEqual(label, f'#[default] {style} Session {session} #[default]')
+                        fill, weight = ((glass.BEAD, 'bold') if int(session) == number
+                                        else ('#3a3448', 'nobold'))
+                        self.assertEqual(label, f'#[default] #[bg={fill}] #[fg=#ffffff,bg={fill},{weight}]'
+                                                f'Session {session} #[default]')
                     self.assertEqual(self.focus(name), number)
                 self.assertEqual(self.identities(name), before)
 
@@ -753,23 +759,24 @@ class WorkspaceTests(unittest.TestCase):
         for glyph in glyphs:
             self.assertIn(glyph, received)
 
-    def test_header_dividers_emit_pane_grey_and_heavy_glyph_on_a_real_pty(self):
-        # A single pane has no vertical border, so any ┃ comes from the header.
-        name = workspace.create(1, 80, 45)
+    def test_header_capsules_emit_rounded_ends_and_exact_glass_on_a_real_pty(self):
+        # A single pane has no vertical border, so any ┃ would be a leftover divider.
+        with mock.patch.dict(os.environ, PI_DESK_CAPS='round'):
+            name = workspace.create(1, 80, 45)
         output = []
         self.attach(name, 80, output=output)
         self.assertEqual(self.visible(name), (1,))
-        bar = desktop.responsive_selector({}, 80, 3, 1)
-        core.tmux('set-option', '-t', name, 'status-format[0]', bar)
-        glyph = '┃'.encode('utf-8')
+        desktop.render_viewers({}, 0, {}, '')
+        wanted = [cap.encode('utf-8') for cap in glass.CAPS.values()]
+        wanted += [rgb(48, glass.shades(80, lift)[20]) for lift in (glass.STRIP, glass.PLAIN)]
         for _ in range(100):
             received = b''.join(output)
-            if glyph in received and b'38;2;138;138;138' in received:
+            if all(item in received for item in wanted):
                 break
             time.sleep(.02)
-        self.assertIn(glyph, received)
-        self.assertIn(b'38;2;138;138;138', received)
-        self.assertNotIn('│'.encode('utf-8'), received)
+        for item in wanted:
+            self.assertIn(item, received)
+        self.assertNotIn('┃'.encode('utf-8'), received)
 
     def test_two_viewers_have_independent_sizes_focus_and_headers(self):
         wide = workspace.create(2, 184, 45)
@@ -784,8 +791,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.identities(wide), before)
         self.assertEqual(self.visible(small), (7, 8))
         bars = desktop.render_viewers({}, False, {})
-        self.assertEqual(bars[wide][0].split('#[align=right', 1)[0].count('┃'), 4)
-        self.assertEqual(bars[small][0].split('#[align=right', 1)[0].count('┃'), 5)
+        self.assertEqual([bars[name][0].count('#{?#{&&:') for name in (wide, small)], [4, 5])
         self.resize(wide_client, wide_tty, 80)
         self.assertEqual(self.visible(wide), (2,))
         self.assertEqual(self.visible(small), (7, 8))
@@ -850,35 +856,34 @@ class WorkspaceTests(unittest.TestCase):
         for width in (1, 2, 3, 4, 5, 9, 20, 29, 30, 40, 60, 80, 99, 100, 121, 181, 184):
             for selected in (1, 5, 10):
                 bar = desktop.responsive_selector({}, width, layout.capacity(width), selected)
-                self.assertIn(f'range=user|{selected},', bar)
                 expanded = core.tmux('display-message', '-p', '-t', name + ':0', '-F', bar).stdout.rstrip('\n')
-                plain = re.sub(r'#\[[^\]]*\]', '', expanded)
-                self.assertLessEqual(len(plain), width, (width, selected, plain))
-        # tmux format expressions really evaluate: visible group has its tint.
-        bar = desktop.responsive_selector({}, 184, 3, 1)
-        expanded = core.tmux('display-message', '-p', '-t', name + ':0', '-F', bar).stdout
-        self.assertIn('range=user|1,bg=#1e1e1e,fg=#D183E8,nobold,nounderscore] #[bold,underscore]01', expanded)
-        self.assertIn('range=user|2,bg=#1e1e1e,fg=#B28CBD,nobold,nounderscore] #[nobold,nounderscore]02', expanded)
-        self.assertIn('range=user|3,bg=#1e1e1e,fg=#B28CBD,nobold,nounderscore] #[nobold,nounderscore]03', expanded)
-        self.assertIn('range=user|4,bg=#1e1e1e,', expanded)
-        self.assertIn('range=user|10,bg=#1e1e1e,', expanded)
+                row = row_cells(expanded)
+                self.assertEqual(len(row), width, (width, selected, legible(row)))
+                self.assertIn(str(selected), targets(row))
 
-    def test_flat_header_group_and_focus_numbers_follow_every_session_and_width(self):
+    def test_header_group_and_focus_numbers_follow_every_session_and_width(self):
         for width, count in ((80, 1), (110, 2), (184, 3)):
             name = workspace.create(1, width, 45)
             for selected in range(1, 11):
                 workspace.reconcile(name, selected, width)
                 bar = desktop.responsive_selector({'10': 'running'}, width, count, selected, frame=1)
-                expanded = core.tmux('display-message', '-p', '-t', name + ':0', '-F', bar).stdout
+                row = row_cells(core.tmux('display-message', '-p', '-t', name + ':0', '-F', bar)
+                                .stdout.rstrip('\n'))
+                self.assertEqual(len(row), width)
                 for n in range(1, 11):
-                    fg = '#D183E8' if n == selected else ('#B28CBD' if n in layout.group(selected, count) else 'colour252')
-                    attributes = 'bold,underscore' if n == selected else 'nobold,nounderscore'
-                    padding = '' if width < 100 else ' '
-                    self.assertIn(f'range=user|{n},bg=#1e1e1e,fg={fg},nobold,nounderscore]'
-                                  f'{padding}#[{attributes}]{n:02d}#[nobold,nounderscore]', expanded)
-                self.assertEqual(set(re.findall(r'bg=(#[0-9A-Fa-f]{6})', expanded)), {'#1e1e1e'})
-                self.assertIn('fg=colour77,bg=#1e1e1e,nobold,nounderscore]⠙', expanded)
-                self.assertLessEqual(len(re.sub(r'#\[[^\]]*\]', '', expanded.rstrip('\n'))), width)
+                    # Focus is a bead, the rest of its group is lit, others are dim.
+                    visible = n in layout.group(selected, count)
+                    lift = glass.LIT if visible and count > 1 else glass.PLAIN
+                    digits = [(x, cell) for x, cell in enumerate(row)
+                              if cell.range == str(n) and cell.text.isdecimal()]
+                    self.assertEqual(''.join(cell.text for _, cell in digits), f'{n:02d}')
+                    for x, cell in digits:
+                        self.assertEqual((cell.fg, cell.bg, cell.bold),
+                                         (glass.INK, glass.BEAD, True) if n == selected else
+                                         (glass.INK if visible else glass.DIM,
+                                          glass.shades(width, lift)[x], False))
+                spinner = next(cell for cell in row if cell.text == '⠙')
+                self.assertEqual((spinner.fg, spinner.range), (glass.tone('colour77'), '10'))
 
     def test_spinner_and_exact_compaction_rgb_are_emitted_on_a_real_pty(self):
         name = workspace.create(5, 184, 45)
@@ -893,22 +898,18 @@ class WorkspaceTests(unittest.TestCase):
             glyph = ('⠋' if frame == 0 else '⠹').encode('utf-8')
             for _ in range(100):
                 received = b''.join(output)
-                if glyph in received and b'38;2;138;138;138' in received:
+                if glyph in received and rgb(38, glass.tone('#8A8A8A')) in received:
                     break
                 time.sleep(.01)
             else:
-                self.fail('Real PTY did not emit spinner and exact grey RGB')
+                self.fail('Real PTY did not emit spinner and exact compaction RGB')
         for glyph in ('○', '×', '●', '?'):
             self.assertIn(glyph.encode('utf-8'), b''.join(output))
-        # Header foregrounds and focus underline survive real terminal rendering.
-        # The pane's Session X badge still emits purple BG below the flat header.
+        # Strip, plain and lit glass and the bead survive real terminal rendering.
         received = b''.join(output)
-        self.assertIn(b'38;2;178;140;189', received)  # Soft-purple group numbers.
-        self.assertIn(b'38;2;209;131;232', received)  # Focused number, accent purple.
-        self.assertNotIn(b'48;2;75;45;89', received)  # Old group tiles are gone.
-        self.assertTrue(any(b'4' in codes.split(b';') for codes in
-                            re.findall(rb'\x1b\[([0-9;]*)m', received)))
-        self.assertIn(b'48;2;141;76;163', received)  # Unchanged pane-title badge.
+        for lift, column in ((glass.STRIP, 90), (glass.PLAIN, 14), (glass.LIT, 40)):
+            self.assertIn(rgb(48, glass.shades(184, lift)[column]), received)
+        self.assertIn(rgb(48, glass.BEAD), received)  # Focused number and title pill.
         self.assertEqual(self.identities(name), before)
         self.assertEqual(self.focus(name), 5)
 

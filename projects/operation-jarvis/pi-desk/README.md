@@ -42,39 +42,46 @@ are supported, with one elected status monitor per machine and failover on exit.
 
 ## Interface
 
-The persistent `PI-DESK` top row uses the JARVIS app's dark accent purple
-(`#D183E8`). The header has a uniform dark (`#1e1e1e`) background, with no boxes
-around session indicators. Numbers in the visible group use soft purple (`#B28CBD`);
-the focused number uses bright accent purple (`#D183E8`), bold and underlined.
-Only the digits receive focus decoration—not spaces, lifecycle glyphs or controls.
-The active pane's `Session N` title retains its bold deeper-purple (`#8D4CA3`)
-badge with white text. This keeps white
-above VS Code's default 4.5:1 contrast threshold, preventing automatic darkening
-of selected labels without changing terminal-wide settings. Inactive titles also
-use white text on the dark background. Horizontal title-row lines, shared junctions
-and vertical dividers use thicker, single-stroke heavy-line glyphs in the same
-true-colour grey (`#8a8a8a`) in every focus state. Its 4.83:1 contrast on the dark
-background also clears VS Code's default adjustment threshold. tmux's half-border focus indicator is disabled;
-the title badge and selected number identify focus even in one- and two-pane
-layouts. No extra rows or columns are used. The top row contains
-ten clickable session numbers and lifecycle icons, with shortcut hints aligned at
-the right. A matching grey `┃` separates `PI-DESK` from the session tabs, and
-separates provider quotas, Restart and Switch on the right. Control dividers appear
-only between visible sections; their cell widths count toward hint shortening.
-The title divider is omitted if it would hide a session tab, including sliding-tab
+The persistent top row is a violet-to-teal strip with lighter "glass" capsules on
+it. A terminal cannot blur or blend, so `glass.py` computes each capsule's colour
+from the strip directly behind it. One capsule holds each on-screen group of
+sessions (all ten share one in one-session mode); quotas and shortcuts have their
+own on the right. The visible group's capsule is lighter, and the focused number
+sits in a solid purple bead (`#8D4CA3`), the same fill as the active pane's
+`Session N` title pill. Other titles are violet-grey pills. tmux itself evaluates
+the bead and the lit capsule, so they follow focus instantly.
+
+The strip, capsules and pills use only cells that were already blank: every number,
+icon, label and responsive breakpoint keeps its column. All header text meets VS Code's
+default 4.5:1 contrast threshold at every position, preventing automatic recolouring;
+the pane content background stays `#1e1e1e`. Pane lines, junctions and vertical
+dividers are heavy single-stroke glyphs in one violet-grey (`#5D5372`), which VS
+Code never recolours because it exempts line-drawing glyphs. tmux's half-border focus
+indicator is disabled. While a new viewer waits for the shared monitor it shows the
+bare strip. Old `group-N` displays keep the previous flat header.
+
+VS Code draws the rounded capsule ends (`U+E0B6`/`U+E0B4`) itself, with no font to
+install. Other terminals would need a patched font, so they get square ends in the
+same cells. VS Code draws them only while that terminal tab is GPU accelerated. If a
+tab loses acceleration (`Webgl lost context` in VS Code's `terminal.log`), the ends
+turn into missing-character boxes: detach and reopen `pi-desk` in a new terminal tab.
+`PI_DESK_CAPS=square` (or `round`), set before opening a viewer, overrides detection.
+
+The row contains ten clickable session numbers and lifecycle icons, with shortcut
+hints at the right. Capsule spacing counts toward hint shortening, and the space
+after `PI-DESK` is omitted if it would hide a session tab, including sliding-tab
 layouts. Hints shorten or disappear as space runs out; below 100 columns the
-tabs tighten. Extremely narrow terminals show a sliding subset with hidden-tab
-indicators, always keeping the focused session clickable; Ctrl + ←/→ still reaches all
-ten sessions. Numbers use two digits, with heavy `┃` separators in the same true-colour grey
-(`#8a8a8a`) and line weight as the pane dividers, matching the current one-, two-,
-or three-session groups; there are no group labels. Running
+tabs tighten and the bead becomes square. Extremely narrow terminals show a sliding
+subset with hidden-tab indicators, always keeping the focused session clickable;
+Ctrl + ←/→ still reaches all ten sessions. Numbers use two digits; there are no
+group labels. Running
 sessions use the ten-frame Pi-style braille spinner (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`) every
 80 ms (0.8-second cycle), matching Pi TUI's default loader. Compacting uses the
 same speed and direction; colour distinguishes the busy states. The palette is: running green, compacting neutral grey
 `#8A8A8A`, idle purple, new cyan, offline grey, unknown amber. Static icons are
 idle `●`, new `○`, offline `×`, and unknown `?` (including missing/unrecognised
-states). All icons/spinners and padding share the same dark
-header background, with number-only bold/underline explicitly reset. This uses the existing
+states). `glass.py` lightens this palette, which the iPhone app shares, so it reads on
+glass; hues are unchanged. The bead never covers an icon. This uses the existing
 shared monitor, not terminal blink support. Animation frames reuse cached status
 and viewer metadata; metadata/health checks retain their 500 ms cadence and the
 host feed retains its three-second cadence. Frame deadlines stay independent of
@@ -116,11 +123,11 @@ not report and are not counted. The check never downloads or installs anything.
 
 The header shows **remaining** account-wide quota for both subscriptions, using
 jarvisd's sanitized cache. Each provider is identified by a text logo instead of
-its name (2026-12-16): Codex's `>_` prompt in lilac (`#B9A3F5`) and blue
-(`#6F8CFF`), and Claude's spark `✻` in coral (`#D97757`), both bold. Example:
+its name (2026-12-16): Codex's `>_` prompt in lilac and blue, and Claude's spark `✻`
+in coral, both bold. Each provider has its own capsule. Example text:
 
 ```text
->_ 68%↻2d4h 91%↻48m ┃ ✻ 98%↻2d4h 20%↻4h12m
+>_ 68%↻2d4h 91%↻48m   ✻ 98%↻2d4h 20%↻4h12m
 ```
 
 Each provider shows its **weekly** gauge first, then the **five-hour** window;
@@ -133,7 +140,7 @@ and five-hour windows, not model-specific limits. A stale, unavailable, inactive
 or signed-out provider shows a **grey** logo and the state (`✻ stale`).
 
 As space runs out, shortcut hints yield first, then the inline label shortens:
-one-unit resets (`↻2d`, `↻4h`), then percentages only (`>_ 68% 91% ┃ ✻ 98% 20%`).
+one-unit resets (`↻2d`, `↻4h`), then percentages only (`>_ 68% 91%   ✻ 98% 20%`).
 If even that cannot fit beside the session tabs, the viewer adds a quota row with
 full resets, or one row per provider on narrower displays. Warnings retain their
 own row. Session tabs and pane identities are untouched. Physically tiny terminals
@@ -141,8 +148,9 @@ clip safely instead of overwriting controls. Every logo glyph is one cell in Men
 VS Code and Pi Desk's tmux (`test_cell_widths.py`). Clicking the label opens a
 client-scoped detail message that names both providers with exact resets.
 
-Each actual percentage uses purple (`#D183E8`) at 30% or more, red (`#FF3847`)
-below 30%; labels, punctuation, countdowns and unknown/stale states stay grey.
+Each actual percentage is bold white at 30% or more, and white on a solid red chip
+(`#C62835`) below 30%; labels, punctuation, countdowns and unknown/stale states stay
+grey. (The iPhone app and old flat headers use purple and red text.)
 Each provider expires independently after 15 minutes using its original checked
 timestamp. A passed reset shows `due`, never invented replenishment. One failed
 provider does not hide the other or Pi session status.
@@ -173,8 +181,8 @@ changes. Shrinking uses the table boundaries; growing requires four extra column
 (93 for two, 138 for three) to avoid oscillation at a boundary.
 
 Focus is preserved: session 5 stays selected through `4/5/6` → `5/6` → `5`.
-The session-group separators follow the group size and disappear in one-session
-mode; title/control dividers remain when space permits.
+The session capsules follow the group size and merge into one in one-session mode;
+the title and right-hand spacing remains when space permits.
 The final group is not padded with empty panes. Each viewer has a private local
 display workspace, so a narrow window cannot rearrange another wider window.
 Existing display attachment processes are parked in hidden windows and reused

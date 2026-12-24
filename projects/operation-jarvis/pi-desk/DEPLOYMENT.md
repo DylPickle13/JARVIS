@@ -1,3 +1,30 @@
+# Glass header — 2026-12-23, installed and confirmed by the owner
+
+Owner approved mockup A ("looks incredible, proceed"), then asked to run it as
+`pi-desk`. Violet-to-teal strip, lighter capsules, purple focus bead, matching pane
+title pills, violet-grey dividers. New `glass.py` holds the colours and end caps.
+Wire contract, jarvisd, navigation and agents are unchanged.
+
+- **256 pi-desk tests passed.** Old and new headers were also compared through real
+  tmux at widths 1–240 (8,640 headers): no number, icon, label or click target moved.
+  Output replayed through VS Code 1.151.1's own xterm.js/WebGL build showed no header
+  change between spinner frames. The owner then reopened it in VS Code: "it seems to
+  have worked"; the live server reports the installed configuration version.
+- **mac-mini-64**: installed only `glass.py` (new), `desktop.py`, `provider_quotas.py`,
+  `workspace.py`, `install.py`, `config/tmux.conf` and their manifest entries; the other
+  24 entries are unchanged. No viewer, agent or service was signalled or restarted.
+  Rollback, then reopen the viewer:
+  `cp -R ~/.local/state/pi-desk/backups/glass-header-20261224T031155Z/ ~/.local/share/pi-desk/`
+- **mac-mini-16** still has no Pi Desk installation (checked today).
+- **Activation:** detach every viewer (Ctrl+A, d) before reopening. A viewer left open
+  keeps the old monitor, which would draw the flat header in new viewers too.
+- **Rounded ends need VS Code's GPU renderer.** This VS Code run logged `Webgl lost
+  context` on Dec 22; an affected tab shows missing-character boxes until `pi-desk` is
+  reopened in a new tab. Redraw traffic with busy sessions rose by about 24 KB/s
+  (39 → 63 KB/s in an isolated 184×30 viewer).
+- **Found, not changed:** clicking the first cell of a tab that directly follows another
+  selects the previous session. The previous version does the same.
+
 # Provider logos in the quota header — 2026-12-16, installed; viewer reopen pending
 
 Owner approved: logos instead of names, weekly first, mockup glyphs, no window

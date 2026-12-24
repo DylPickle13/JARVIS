@@ -10,6 +10,7 @@ import time
 import uuid
 
 import core
+from glass import cap_style, opening
 from layout import capacity, group, shape, minimum_columns
 
 
@@ -37,7 +38,11 @@ def create(number, width, height):
                          'set-option', '-t', name, OWNER_OPTION, str(os.getpid())).stdout.strip()
         arm_cleanup(name)
         core.tmux('set-option', '-p', '-t', pane, '@pi-desk-session', str(number), ';',
-                  'set-option', '-t', name, '@pi-desk-min-columns', str(minimum_columns()))
+                  'set-option', '-t', name, '@pi-desk-min-columns', str(minimum_columns()), ';',
+                  'set-option', '-t', name, '@pi-desk-caps', cap_style(os.environ), ';',
+                  # Before reconcile publishes a capacity, so the shared monitor
+                  # cannot have drawn this viewer's real header yet.
+                  'set-option', '-t', name, 'status-format[0]', opening(width))
         reconcile(name, number, width, initial=True)
         return name
     except BaseException:

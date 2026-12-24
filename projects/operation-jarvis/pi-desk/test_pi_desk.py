@@ -19,10 +19,12 @@ import cli
 import core
 import install
 import desktop
+import glass
 import navigate
 import native_navigation
 import health
 import status_stream
+from test_glass import screen
 
 
 class ViewerCleanupTests(unittest.TestCase):
@@ -438,42 +440,26 @@ class DesktopTests(unittest.TestCase):
         self.assertIn('set -g pane-border-lines heavy', config)
         self.assertIn('set -g pane-border-indicators off', config)
         for option in ('pane-border-style', 'pane-active-border-style'):
-            self.assertIn(f"set -g {option} 'fg=#8a8a8a,bg=#1e1e1e'", config)
+            self.assertIn(f"set -g {option} 'fg=#5d5372,bg=#1e1e1e'", config)
         bar = desktop.selector({})
         self.assertEqual(bar.count('#[fg=#8a8a8a] ┃ '), 3)
         self.assertNotIn('│', bar)
         self.assertNotIn('fg=colour238', bar)
 
-    def test_border_grey_meets_vscode_default_contrast_threshold(self):
+    def test_pane_borders_use_only_glyphs_exempt_from_contrast_correction(self):
+        # The violet-grey is below VS Code's 4.5:1 threshold on purpose. That is
+        # safe only for box-drawing glyphs, which xterm.js never recolours.
+        for glyph in '━┃┳┻┣┫╋':
+            self.assertTrue(0x2500 <= ord(glyph) <= 0x259F)
         config = (Path(__file__).resolve().parent / 'config/tmux.conf').read_text()
-        match = re.search(r"set -g pane-border-style 'fg=#([0-9a-f]{6}),bg=#([0-9a-f]{6})'", config)
-        self.assertIsNotNone(match)
+        self.assertIn('set -g pane-border-lines heavy', config)
 
-        def luminance(color):
-            channels = [int(color[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-            linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-                      for c in channels]
-            return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
-
-        foreground, background = (luminance(color) for color in match.groups())
-        self.assertGreaterEqual((foreground + 0.05) / (background + 0.05), 4.5)
-
-    def test_all_session_titles_are_white_with_active_purple_badge(self):
+    def test_session_titles_are_white_pills_and_the_active_one_matches_the_bead(self):
+        # Contrast, width and end caps are checked on real tmux in test_glass.py.
         config = (Path(__file__).resolve().parent / 'config/tmux.conf').read_text()
-        self.assertIn("set -g pane-border-format '#[default] #[fg=##ffffff,"
-                      "bg=#{?pane_active,##8D4CA3,##1e1e1e},#{?pane_active,bold,nobold}]"
-                      " Session #{@pi-desk-session} #[default] '", config)
-
-    def test_white_active_title_meets_vscode_default_contrast_threshold(self):
-        config = (Path(__file__).resolve().parent / 'config/tmux.conf').read_text()
-        match = re.search(r'bg=#\{\?pane_active,##([0-9A-Fa-f]{6}),', config)
-        self.assertIsNotNone(match)
-        channels = [int(match.group(1)[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-                  for c in channels]
-        luminance = sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
-        # xterm can darken low-contrast white text even when tmux sends white.
-        self.assertGreaterEqual(1.05 / (luminance + 0.05), 4.5)
+        title = next(line for line in config.splitlines() if line.startswith('set -g pane-border-format'))
+        self.assertIn('#[fg=##ffffff,bg=#{?pane_active,#' + glass.BEAD + ',##3a3448},'
+                      '#{?pane_active,bold,nobold}]Session #{@pi-desk-session}', title)
 
     def test_only_working_indicators_rotate_without_dimming(self):
         states = {'1': 'running', '2': 'compacting', '3': 'idle'}
@@ -554,15 +540,18 @@ class DesktopTests(unittest.TestCase):
         finally:
             locale.setlocale(locale.LC_CTYPE, original)
 
-    def test_header_background_is_uniform_and_focus_never_decorates_indicators(self):
-        for bar in (desktop.selector({'1': 'running'}),
-                    desktop.responsive_selector({'1': 'running'}, 184, 3, 1)):
-            self.assertEqual(set(re.findall(r'bg=(#[0-9A-Fa-f]{6})', bar)), {'#1e1e1e'})
-            self.assertNotIn('bg=#{', bar)
-            self.assertNotIn('#4B2D59', bar)
-            self.assertNotIn('#8D4CA3', bar)
-            self.assertIn(']01#[nobold,nounderscore]', bar)
-            self.assertIn('nobold,nounderscore]⠋ ', bar)
+    def test_focus_never_decorates_indicators(self):
+        bar = desktop.selector({'1': 'running'})  # Legacy groups keep the flat header.
+        self.assertEqual(set(re.findall(r'bg=(#[0-9A-Fa-f]{6})', bar)), {'#1e1e1e'})
+        self.assertNotIn('bg=#{', bar)
+        self.assertIn(']01#[nobold,nounderscore]', bar)
+        self.assertIn('nobold,nounderscore]⠋ ', bar)
+        for width, count in ((184, 3), (80, 1)):
+            row = screen(desktop.responsive_selector({'1': 'running'}, width, count, 1), 1, count)
+            icon = next(cell for cell in row if cell.text == '⠋')
+            self.assertEqual(icon.range, '1')
+            self.assertFalse(icon.bold)
+            self.assertNotEqual(icon.bg, glass.BEAD)
 
     def test_header_number_purples_meet_vscode_contrast_threshold(self):
         def luminance(color):

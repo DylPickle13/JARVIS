@@ -23,8 +23,10 @@ import backend
 import codex_quota as quota
 import core
 import desktop
+import glass
 import install
 import status_stream
+from test_glass import legible, row_cells, screen, targets
 
 
 def plain_text(markup):
@@ -326,37 +328,42 @@ class QuotaTests(unittest.TestCase):
                                   {**self.quota, 'fiveHourEnforced': False},
                                   {**self.quota, 'fiveHour': None}):
                         bar = desktop.responsive_selector({}, width, count, selected, quota=value)
-                        plain.append(re.sub(r'#\[[^\]]*\]', '', bar).replace('%%', '%'))
-                        self.assertIn(f'range=user|{selected},', bar)
+                        row = screen(bar, selected, count)
+                        plain.append(legible(row))
+                        tabs = [target for target in targets(row) if target.isdecimal()]
+                        self.assertIn(str(selected), tabs)
                         # Quota may not reduce the number of session tabs.
-                        original = desktop.responsive_selector({}, width, count, selected)
-                        self.assertEqual(re.findall(r'range=user\|(\d+),', original),
-                                         re.findall(r'range=user\|(\d+),', bar))
-                    self.assertTrue(all(len(text) <= width for text in plain), (width, plain))
+                        original = screen(desktop.responsive_selector({}, width, count, selected), selected, count)
+                        self.assertEqual(targets(original), tabs)
+                    self.assertTrue(all(len(line) == width for line in plain), (width, plain))
 
     def test_footer_prioritizes_quota_before_hints_and_shortens(self):
-        wide = plain_text(desktop.responsive_selector({}, 184, 3, 5, quota=self.quota))
+        wide = legible(screen(desktop.responsive_selector({}, 184, 3, 5, quota=self.quota), 5, 3))
         self.assertIn('W:68% · 5h:91%', wide)
         self.assertIn('F10 Restart', wide)
-        compact = plain_text(desktop.responsive_selector({}, 80, 1, 5, quota=self.quota))
+        compact = legible(screen(desktop.responsive_selector({}, 80, 1, 5, quota=self.quota), 5, 1))
         self.assertIn('W:68% · 5h:91%', compact)
         self.assertNotIn('F10', compact)
-        weekly = plain_text(desktop.responsive_selector({}, 70, 1, 5, quota=self.quota))
+        weekly = legible(screen(desktop.responsive_selector({}, 70, 1, 5, quota=self.quota), 5, 1))
         self.assertIn('W:68%', weekly)
         self.assertNotIn('5h:', weekly)
         tiny = desktop.responsive_selector({}, 40, 1, 5, quota=self.quota)
         self.assertNotIn('range=user|codex', tiny)
 
-    def test_footer_sections_use_neutral_nonclickable_dividers(self):
-        bar = desktop.responsive_selector({}, 184, 3, 5, quota=self.quota)
-        plain = re.sub(r'#\[[^\]]*\]', '', bar).replace('%%', '%')
-        self.assertIn(' PI-DESK ┃ ', plain)
-        self.assertTrue(plain.endswith('Codex W:68% · 5h:91% ┃ F10 Restart ┃ Ctrl + ←/→ Switch '))
-        right = bar.split('#[align=right', 1)[1]
-        self.assertEqual(right.count(desktop.DIVIDER_STYLE + ' ┃ '), 2)
-        self.assertEqual(right.count('range=user|codex'), 1)
-        self.assertIn('91%%' + desktop.HINT_STYLE + desktop.DIVIDER_STYLE, right)
-        self.assertIn(desktop.DIVIDER_STYLE + ' ┃ ' + desktop.HINT_STYLE + 'F10 Restart', right)
+    def test_footer_capsules_are_separated_by_bare_nonclickable_strip(self):
+        row = screen(desktop.responsive_selector({}, 184, 3, 5, quota=self.quota, caps='round'), 5, 3)
+        plain = legible(row)
+        self.assertTrue(plain.startswith(' PI-DESK    01'))
+        labels = '   '.join(('Codex W:68% · 5h:91%', 'F10 Restart', 'Ctrl + ←/→ Switch')) + ' '
+        self.assertTrue(plain.endswith(labels))
+        start = 184 - len(labels)
+        for label in ('Codex W:68% · 5h:91%', 'F10 Restart', 'Ctrl + ←/→ Switch'):
+            x = plain.index(label, start)
+            capsule = row[x - 1:x + len(label) + 1]
+            self.assertEqual((capsule[0].text, capsule[-1].text), tuple(glass.CAPS.values()))
+            self.assertEqual({cell.range for cell in capsule}, {'codex' if 'Codex' in label else None})
+        for x in (plain.index('F10') - 2, plain.index('Ctrl') - 2):
+            self.assertEqual(row[x], (' ', glass.INK, glass.shades(184, glass.STRIP)[x], False, None))
 
     def test_footer_sizes_include_dividers_and_never_leave_orphans(self):
         for value in (None, self.quota, quota.UNAVAILABLE, {**self.quota, 'status': 'stale'},
@@ -369,7 +376,7 @@ class QuotaTests(unittest.TestCase):
                 self.assertNotIn('┃  ┃', plain)
                 self.assertEqual(markup.count('range=user|codex'), int('Codex' in plain))
         for width in range(100):
-            markup = desktop.footer(width, self.quota)
+            markup = next(markup for size, markup in desktop.footer_candidates(self.quota) if size <= width)
             plain = re.sub(r'#\[[^\]]*\]', '', markup).replace('%%', '%')
             self.assertLessEqual(len(plain), width)
 
@@ -436,15 +443,18 @@ class QuotaTmuxTests(unittest.TestCase):
     def test_actual_tmux_formats_fit_and_preserve_click_ranges(self):
         for width in (1, 2, 3, 4, 20, 30, 40, 60, 70, 80, 90, 99, 100, 105, 110, 120, 130, 158, 173, 184):
             bar = desktop.responsive_selector({'5': 'running'}, width, 3, 5, quota=self.quota)
-            expanded = self.expanded(bar)
-            self.assertLessEqual(len(re.sub(r'#\[[^\]]*\]', '', expanded)), width)
-            self.assertIn('range=user|5,', expanded)
-        wide = self.expanded(desktop.responsive_selector({}, 184, 3, 5, quota=self.quota))
-        self.assertIn('range=user|codex,fg=#8A8A8A', wide)
-        self.assertIn('W:68% · 5h:91%', plain_text(wide))
-        self.assertIn('#[fg=#D183E8]68%#[fg=#8A8A8A]', wide)
-        self.assertIn('#[fg=#D183E8]91%' + desktop.HINT_STYLE, wide)
-        self.assertIn('range=user|5,bg=#1e1e1e,fg=#D183E8,nobold,nounderscore] #[bold,underscore]05', wide)
+            row = row_cells(self.expanded(bar))
+            self.assertEqual(len(row), width)
+            self.assertIn('5', targets(row))
+        row = row_cells(self.expanded(desktop.responsive_selector({}, 184, 3, 5, quota=self.quota)))
+        label = [cell for cell in row if cell.range == 'codex']
+        self.assertEqual(legible(label).strip(), 'Codex W:68% · 5h:91%')
+        # Only the two percentages are bold white; labels stay dim.
+        self.assertEqual(''.join(cell.text for cell in label if cell.bold), '68%91%')
+        self.assertEqual({cell.fg for cell in label if cell.text != ' ' and not cell.bold},
+                         {glass.tone(quota.GREY)})
+        focused = [cell for cell in row if cell.range == '5' and cell.bg == glass.BEAD]
+        self.assertEqual(''.join(cell.text for cell in focused).strip(), '05')
 
     def test_legacy_dynamic_footer_is_valid_tmux_format(self):
         # client_width is zero without an attached client. Substitute the same
@@ -497,13 +507,14 @@ class QuotaTmuxTests(unittest.TestCase):
                 self.assertIn(b'W:68%', visible)  # Literal %, not strftime deletion/%%.
                 self.assertIn(b'5h:12%', visible)
                 self.assertNotIn(b'68%%', visible)
-                self.assertIn(b'38;2;138;138;138', output)  # Neutral quota labels.
-                self.assertIn(b'38;2;209;131;232', output)  # Weekly accent.
-                self.assertIn(b'38;2;255;56;71', output)  # Five-hour critical.
-                # Derive the right-aligned quota target from the rendered footer.
-                right = self.expanded(desktop.footer(184, self.quota))
-                plain = re.sub(r'#\[[^\]]*\]', '', right)
-                column = 184 - len(plain) + plain.index('Codex') + 3
+                for color, layer in ((glass.tone(quota.GREY), 38),  # Dim quota labels.
+                                     (glass.INK, 38),              # Weekly percentage.
+                                     (glass.ALERT, 48)):           # Five-hour critical.
+                    channels = ';'.join(str(int(color[i:i + 2], 16)) for i in (1, 3, 5))
+                    self.assertIn(f'{layer};2;{channels}'.encode(), output)
+                # Derive the quota target from the rendered header.
+                bar = desktop.responsive_selector({}, 184, 3, 5, quota=self.quota)
+                column = legible(row_cells(self.expanded(bar))).index('Codex') + 3
                 os.write(master, f'\x1b[<0;{column};1M\x1b[<0;{column};1m'.encode())
                 deadline = time.monotonic() + 2
                 clicked = b''

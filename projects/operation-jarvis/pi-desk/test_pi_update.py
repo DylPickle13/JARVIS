@@ -20,9 +20,11 @@ import backend
 import cli
 import core
 import desktop
+import glass
 import pi_update
 import restart_status
 import status_stream
+from test_glass import legible, screen
 
 ROOT = Path(__file__).resolve().parent
 UPDATE = {'status': 'update', 'latest': '1.10.0', 'installed': '1.9.1', 'outdated': [],
@@ -136,10 +138,6 @@ class LabelTests(unittest.TestCase):
 
 
 class HeaderTests(unittest.TestCase):
-    def strip(self, markup):
-        import re
-        return re.sub(r'#\[[^]]*\]', '', markup)
-
     def test_no_indicator_leaves_header_unchanged(self):
         for width in (40, 90, 120, 184):
             for pi in (None, {'status': 'current', 'installed': '1.9.1'}, {'status': 'unavailable'}):
@@ -151,30 +149,37 @@ class HeaderTests(unittest.TestCase):
 
     def test_brand_glyph_and_label_are_clickable(self):
         bar = desktop.responsive_selector({}, 184, 3, 1, quota=QUOTA, pi=UPDATE)
-        self.assertIn('#[range=user|piupdate,fg=colour77]↑', bar)
-        text = self.strip(bar)
-        self.assertTrue(text.startswith(' PI-DESK ↑ ┃  01'))
-        self.assertIn('Pi ↑1.10.0 ┃ >_ unavailable ┃ ✻ unavailable', text)
+        row = screen(bar, 1, 3)
+        text = legible(row)
+        self.assertTrue(text.startswith(' PI-DESK ↑    01'))
+        self.assertEqual((row[9].text, row[9].fg, row[9].range),
+                         ('↑', glass.tone(pi_update.UPDATE_COLOR), 'piupdate'))
+        self.assertIsNone(row[8].range)
+        self.assertIn('Pi ↑1.10.0   >_ unavailable   ✻ unavailable', text)
         self.assertEqual(bar.count('range=user|piupdate'), 2)
-        restart = self.strip(desktop.responsive_selector({}, 184, 3, 1, quota=QUOTA, pi=RESTART))
-        self.assertIn('PI-DESK ↻ ┃', restart)
+        restart = legible(screen(desktop.responsive_selector({}, 184, 3, 1, quota=QUOTA, pi=RESTART), 1, 3))
+        self.assertTrue(restart.startswith(' PI-DESK ↻    01'))
         self.assertIn('Pi 1.10.0 ↻2/10', restart)
 
     def test_label_yields_before_quota_and_never_displaces_tabs(self):
         for width in range(30, 200, 7):
             for count in (1, 2, 3):
                 with self.subTest(width=width, count=count):
-                    plain = self.strip(desktop.responsive_selector({}, width, count, 5, quota=QUOTA))
-                    marked = self.strip(desktop.responsive_selector({}, width, count, 5, quota=QUOTA, pi=UPDATE))
-                    self.assertLessEqual(len(marked), width)
+                    plain, marked = (legible(screen(desktop.responsive_selector(
+                        {}, width, count, 5, quota=QUOTA, pi=pi), 5, count)) for pi in (None, UPDATE))
+                    self.assertEqual(len(marked), width)
                     # Same session tabs; never sliding tabs just for the glyph.
                     self.assertEqual('‹' in marked or '›' in marked, '‹' in plain or '›' in plain)
                     for n in range(1, 11):
                         self.assertEqual(f'{n:02d}' in marked, f'{n:02d}' in plain)
-                    if 'Codex' in plain and 'Pi ↑' in marked:
-                        self.assertIn('Codex', marked)
-        sizes = [size for size, _ in desktop.footer_candidates(QUOTA, UPDATE)]
-        self.assertEqual(sizes[0], max(sizes))
+        choices = [(size, {target for target, _ in sections})
+                   for size, sections in desktop.footer_choices(QUOTA, UPDATE)]
+        self.assertEqual(choices[0][0], max(size for size, _ in choices))
+        # In any given space the Pi label never appears at the quota's expense.
+        for available in range(choices[0][0] + 1):
+            shown = next(sections for size, sections in choices if size <= available)
+            fits = any('quotas' in sections and size <= available for size, sections in choices)
+            self.assertEqual('quotas' in shown, fits, available)
 
     def test_render_publishes_option_only_when_changed(self):
         with mock.patch.object(desktop, 'apply_status_commands') as apply:
