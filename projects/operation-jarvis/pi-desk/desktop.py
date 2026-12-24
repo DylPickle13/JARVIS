@@ -348,10 +348,13 @@ def responsive_selector(states, width, count, selected, *, frame=0, quota=None, 
             label = '#{?#{==:#{@pi-desk-session},' + str(n) + '},' + bead + ',' + label + '}'
         x += 2 + 2 * pad
         icon, color = status_icon(states.get(str(n)), frame)
-        icon = pen.text(x, icon if closes else icon + ' ', glass.tone(color), surface, nested)
-        if closes:
-            icon += pen.cap(x + 1, 'right', surface, glass.STRIP, nested)
-        return f'#[range=user|{n}]{label}{icon}#[norange]'
+        icon = pen.text(x, icon, glass.tone(color), surface, nested)
+        blank = (pen.cap(x + 1, 'right', surface, glass.STRIP, nested) if closes
+                 else pen.text(x + 1, ' ', glass.INK, surface, nested))
+        # tmux ends a click range one cell late, which would give this tab the
+        # first cell of the next one. Ending it before the blank covers exactly
+        # this tab (test_glass.py clicks every cell on a real viewer).
+        return f'#[range=user|{n}]{label}{icon}#[norange]{blank}'
 
     def capsule(members, x, borrow, surface, ink=None, focusable=True):
         """One group of tabs. borrow: the last tab's own blank is the closing cap."""

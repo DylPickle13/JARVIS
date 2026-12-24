@@ -1,3 +1,20 @@
+# Session tab click fix — 2026-12-23, installed; viewer reopen pending
+
+Owner approved. Clicking the first cell of a tab that directly follows another selected
+the previous session; below 100 columns that cell is the number's first digit. This
+predates the glass header. Cause: tmux ends a click range one cell late
+(`format-draw.c`: `fr->end = s[current].cx + 1`) and the earlier range wins. Each tab
+now ends its range before its final blank, so tmux's extra cell is the tab's own.
+
+- **257 pi-desk tests passed**, including a new one that clicks every tab cell with a
+  real mouse on an isolated viewer: 312 cells at five widths, all correct (failed at all
+  five before the fix). If a future tmux corrects its range end, that test fails.
+- 4,320 rendered headers are identical before and after: no visible change.
+- **mac-mini-64**: installed only `desktop.py` and its manifest entry; the other 29 are
+  unchanged. No viewer, agent or service was signalled or restarted. Rollback, then
+  reopen the viewer:
+  `cp -R ~/.local/state/pi-desk/backups/click-range-20261224T032244Z/ ~/.local/share/pi-desk/`
+
 # Glass header — 2026-12-23, installed and confirmed by the owner
 
 Owner approved mockup A ("looks incredible, proceed"), then asked to run it as
@@ -22,8 +39,7 @@ Wire contract, jarvisd, navigation and agents are unchanged.
   context` on Dec 22; an affected tab shows missing-character boxes until `pi-desk` is
   reopened in a new tab. Redraw traffic with busy sessions rose by about 24 KB/s
   (39 → 63 KB/s in an isolated 184×30 viewer).
-- **Found, not changed:** clicking the first cell of a tab that directly follows another
-  selects the previous session. The previous version does the same.
+- An older click bug found here was fixed separately (entry above).
 
 # Provider logos in the quota header — 2026-12-16, installed; viewer reopen pending
 

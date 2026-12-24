@@ -1,16 +1,21 @@
 """Glass header paint: exact columns, focus, click ranges and contrast. No agents."""
 import datetime as dt
+import fcntl
 import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
+import termios
+import threading
 import time
 import unittest
 import uuid
 from typing import NamedTuple
 from unittest import mock
 
+import backend
 import codex_quota
 import core
 import desktop
@@ -169,11 +174,11 @@ class PaintTests(unittest.TestCase):
                                 tab = [x for x, cell in enumerate(row) if cell.range == str(n)]
                                 if not tab or width < 4:
                                     continue
-                                # The whole tab is clickable, including a cell a cap borrows.
-                                self.assertEqual(tab, list(range(tab[0], tab[0] + (6 if width >= 100 else 4))))
+                                # All but the final blank, which tmux itself adds to the range.
+                                self.assertEqual(tab, list(range(tab[0], tab[0] + (5 if width >= 100 else 3))))
                                 icon = desktop.status_icon(STATES[str(n)], 1)[0]
                                 expected = f' {n:02d} {icon} ' if width >= 100 else f'{n:02d}{icon} '
-                                self.assertEqual(shown[tab[0]:tab[-1] + 1], expected)
+                                self.assertEqual(shown[tab[0]:tab[-1] + 2], expected)
                             self.assertIn(str(selected), targets(row))
 
     def test_bead_marks_only_the_focused_number_and_follows_tmux_focus(self):
@@ -294,6 +299,71 @@ class GlassTmuxTests(unittest.TestCase):
                 actual = core.tmux('display-message', '-p', '-t', name + ':0.0', bar).stdout.rstrip('\n')
                 # Like status-format, this passes through strftime: %% prints one %.
                 self.assertEqual(actual, expand(bar, values).replace('%%', '%'))
+
+    def test_every_cell_of_a_tab_clicks_that_session_and_no_other(self):
+        # A real mouse on a real viewer: tmux's own idea of where a range ends
+        # decides this, so markup alone cannot prove it.
+        core.tmux('new-session', '-d', '-s', 'keep', 'sleep 120')
+        for button in (1, 2):
+            for place in ('Status', 'StatusDefault'):  # Default: a cell outside every range.
+                core.tmux('bind-key', '-n', f'MouseDown{button}{place}', 'set-option', '-gaF',
+                          '@clicked', '#{mouse_status_range},')
+        for width, count in ((184, 3), (110, 2), (90, 2), (60, 1), (40, 1)):
+            with self.subTest(width=width):
+                name = workspace.create(5, width, 30)
+                bar = desktop.render_viewers(STATES, 0, {}, '')[name][0]
+                row = screen(bar, 5, count)
+                tab_width = 6 if width >= 100 else 4
+                expected = [''] * width
+                for n in range(1, 11):
+                    first = next((x for x, cell in enumerate(row) if cell.range == str(n)), None)
+                    if first is not None:
+                        expected[first:first + tab_width] = [str(n)] * tab_width
+                last = max(x for x, target in enumerate(expected) if target)
+                clicked = self.click(name, width, range(min(last + 2, width)))
+                self.assertEqual(clicked, expected[:len(clicked)])
+
+    def click(self, name, width, columns):
+        """Click each column of the top row; return the range tmux reports for it."""
+        master, slave = os.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, width, 0, 0))
+        viewer = subprocess.Popen(['tmux', '-L', core.SOCKET, 'attach-session', '-t', '=' + name],
+                                  stdin=slave, stdout=slave, stderr=slave,
+                                  env=dict(backend.clean_environment(), TERM='xterm-256color'))
+        output = bytearray()
+
+        def drain():
+            try:
+                while data := os.read(master, 65536):
+                    output.extend(data)
+            except OSError:
+                pass
+        threading.Thread(target=drain, daemon=True).start()
+
+        def wait(condition):
+            for _ in range(300):
+                if condition():
+                    return
+                time.sleep(.01)
+            self.fail('Isolated viewer did not respond')
+        try:
+            # Colour steps split the name, so compare what is legible.
+            wait(lambda: b'PI-DESK' in re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', bytes(output)))
+            core.tmux('set-option', '-g', '@clicked', '')
+            for x in columns:
+                # Alternate buttons: tmux turns repeated ones into double clicks.
+                button = x % 2
+                os.write(master, f'\x1b[<{button};{x + 1};1M\x1b[<{button};{x + 1};1m'.encode())
+
+            def reported():
+                return core.tmux('show-options', '-gv', '@clicked').stdout.strip().split(',')[:-1]
+            wait(lambda: len(reported()) == len(columns))
+            return reported()
+        finally:
+            viewer.terminate()
+            viewer.wait(timeout=3)
+            os.close(slave)
+            os.close(master)
 
     def test_new_viewer_is_glass_before_the_monitor_can_see_it(self):
         with mock.patch.dict(os.environ, TERM_PROGRAM='vscode'):
