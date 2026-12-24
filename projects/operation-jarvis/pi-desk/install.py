@@ -16,14 +16,15 @@ from backend import Backend
 
 SOURCE = Path(__file__).resolve().parent
 FILES = ('backend.py', 'cli.py', 'connect.py', 'core.py', 'desktop.py', 'health.py',
-         'connect.sh', 'status_stream.py', 'install.py', 'navigate.py', 'native_navigation.py',
+         'connect.sh', 'status_stream.py', 'install.py',
          'layout.py', 'workspace.py', 'restart_status.py', 'codex_quota.py', 'provider_quotas.py', 'tmux_runtime.py',
          'pi_update.py', 'glass.py')
 PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH" # Pi Desk CLI'
 
 
 def remove_retired(app):
-    (app / 'terminal.py').unlink(missing_ok=True)
+    for name in ('terminal.py', 'navigate.py', 'native_navigation.py'):
+        (app / name).unlink(missing_ok=True)
     (app / 'config/open-terminal.applescript').unlink(missing_ok=True)
     shutil.rmtree(app / '__pycache__', ignore_errors=True)
 

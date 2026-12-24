@@ -182,14 +182,28 @@ while True:
         self.wait(lambda: self.root.joinpath('input').read_bytes() == before + b'second')
 
     def test_selection_fallback_replays_root_shortcuts_without_agent_input(self):
-        self.tmux('bind-key', '-T', 'root', 'C-Left', 'set-option', '-g',
-                  '@test-navigation', 'yes')
+        self.tmux('bind-key', '-T', 'root', 'C-Up', 'set-option', '-g',
+                  '@test-shortcut', 'yes')
         self.drag()
         before = self.root.joinpath('input').read_bytes()
-        os.write(self.master, b'\x1b[1;5D')
-        self.wait(lambda: self.format('#{@test-navigation}') == 'yes')
+        os.write(self.master, b'\x1b[1;5A')
+        self.wait(lambda: self.format('#{@test-shortcut}') == 'yes')
         self.assertEqual(self.format('#{pane_mode}'), '')
         self.assertEqual(self.root.joinpath('input').read_bytes(), before)
+
+    def test_ctrl_left_and_right_belong_to_the_agent(self):
+        # Pi moves by word with these; Pi Desk no longer intercepts them, with or
+        # without a mouse selection to dismiss first.
+        for selected in (False, True):
+            for key in (b'\x1b[1;5D', b'\x1b[1;5C'):
+                with self.subTest(selected=selected, key=key):
+                    if selected:
+                        self.drag()
+                    before = self.root.joinpath('input').read_bytes() if self.root.joinpath('input').exists() else b''
+                    os.write(self.master, key)
+                    self.wait(lambda: self.root.joinpath('input').exists()
+                              and self.root.joinpath('input').read_bytes() == before + key)
+                    self.assertEqual(self.format('#{pane_mode}'), '')
 
     def test_nested_tmux_selection_then_typing_reaches_hosted_input(self):
         # Match the deployment: outer app requests mouse input because it is

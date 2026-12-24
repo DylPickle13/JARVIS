@@ -188,8 +188,8 @@ class PaintTests(unittest.TestCase):
                 bead = [cell for cell in screen(bar, selected, count) if cell.bg == glass.BEAD]
                 self.assertEqual(''.join(cell.text for cell in bead), f'{selected:02d}')
                 self.assertTrue(all(cell.bold and cell.fg == glass.INK for cell in bead))
-        # The same markup, re-evaluated by tmux after Ctrl+arrow, needs no redraw
-        # from Python: bead and lit capsule move together.
+        # The same markup, re-evaluated by tmux after a click, needs no redraw from
+        # Python: bead and lit capsule move together.
         bar = desktop.responsive_selector(STATES, 184, 3, 4, caps='round')
         for selected in range(1, 11):
             row = screen(bar, selected, 3)
@@ -252,14 +252,12 @@ class PaintTests(unittest.TestCase):
         self.assertEqual(''.join(cell.text for cell in alert), '29%29%')
         self.assertTrue(all(cell.range == 'quotas' for cell in alert))
 
-    def test_shortcut_keys_stand_out_from_their_labels(self):
+    def test_shortcut_key_stands_out_from_its_label(self):
         row = screen(desktop.responsive_selector({}, 184, 3, 5), 5, 3)
-        shown = legible(row)
-        for key, label in (('F10', ' Restart'), ('Ctrl + ←/→', ' Switch')):
-            x = shown.index(key + label)
-            self.assertEqual({(cell.fg, cell.bold) for cell in row[x:x + len(key)]}, {(glass.INK, True)})
-            self.assertEqual({(cell.fg, cell.bold) for cell in row[x + len(key):x + len(key + label)]},
-                             {(glass.tone(codex_quota.GREY), False)})
+        x = legible(row).index('F10 Restart')
+        self.assertEqual({(cell.fg, cell.bold) for cell in row[x:x + 3]}, {(glass.INK, True)})
+        self.assertEqual({(cell.fg, cell.bold) for cell in row[x + 3:x + 11]},
+                         {(glass.tone(codex_quota.GREY), False)})
 
     def test_growing_and_shrinking_windows_reuse_a_stale_row_safely(self):
         # Until the next snapshot tmux re-aligns the old row: labels stay pinned

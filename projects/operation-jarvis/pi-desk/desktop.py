@@ -35,8 +35,7 @@ STATE_ICONS = {'running': '●', 'compacting': '●', 'idle': '●',
 ASCII_STATE_ICONS = {'running': '*', 'compacting': '*', 'idle': '.',
                      'new': 'o', 'offline': 'x', 'unknown': '?'}
 # Each hint is (key, label) so the key can stand out from what it does.
-HINTS = ((('F10', ' Restart'), ('Ctrl + ←/→', ' Switch')),
-         (('F10', ''), ('Ctrl + ←/→', '')), (('F10', ' Restart'),), ())
+HINTS = ((('F10', ' Restart'),), ())
 DIVIDER_STYLE = '#[norange,fg=#8a8a8a,bg=#1e1e1e,nobold,nounderscore]'
 HINT_STYLE = '#[norange,fg=colour245,bg=#1e1e1e,nobold,nounderscore]'
 QUOTA_OPTION = '@pi-desk-codex-quota'
@@ -142,7 +141,7 @@ def last_session():
         return 1
 
 
-def choose(number=None, client_pid=None, step=None):
+def choose(number, client_pid=None):
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Serialize rapid mouse clicks and pane reconciliation.
     with (STATE / 'selection.lock').open('a') as lock:
@@ -155,11 +154,6 @@ def choose(number=None, client_pid=None, step=None):
             if match is None:
                 raise ValueError('Display client is no longer connected')
             client = match[1]
-            if step is not None:
-                current = session_number(tmux('display-message', '-p', '-t', match[2],
-                                              '#{@pi-desk-session}').stdout.strip())
-                number = max(1, min(10, current + step))
-        if client is not None:
             details = tmux('display-message', '-p', '-t', match[2],
                            FOCUS_FORMAT).stdout.rstrip('\n').split('\t')
             if len(details) >= 2 and workspace.is_viewer(details[0]):
@@ -199,7 +193,7 @@ def write_selection(value):
 
 
 def save_selection(number, publish=True):
-    # Focus-only navigation already publishes in the same queue as select-pane.
+    # Focus-only selection already publishes in the same queue as select-pane.
     if publish:
         tmux('set-option', '-g', '@pi-desk-last', str(number))
     write_selection(str(number))
@@ -512,8 +506,8 @@ def render_status(rows):
 
 
 def persist_selection(*, include_viewers=False):
-    # Native key events update one server option synchronously. Sample and write
-    # under the recovery lock; optionally fetch viewer metadata in the same client.
+    # Sample the selection option and write it under the recovery lock; optionally
+    # fetch viewer metadata in the same client.
     with (STATE / 'selection.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if include_viewers:
@@ -530,9 +524,8 @@ def persist_selection(*, include_viewers=False):
 def configuration_version():
     import hashlib
     digest = hashlib.sha256(str(ROOT).encode())
-    for name in ('desktop.py', 'glass.py', 'native_navigation.py', 'core.py', 'layout.py',
-                 'workspace.py', 'navigate.py', 'codex_quota.py', 'provider_quotas.py',
-                 'pi_update.py', 'config/tmux.conf'):
+    for name in ('desktop.py', 'glass.py', 'core.py', 'layout.py', 'workspace.py',
+                 'codex_quota.py', 'provider_quotas.py', 'pi_update.py', 'config/tmux.conf'):
         digest.update((ROOT / name).read_bytes())
     return digest.hexdigest()
 
@@ -543,11 +536,8 @@ def configure(force=False):
     version = configuration_version()
     if not force and tmux('show-options', '-gv', '@pi-desk-config', check=False).stdout.strip() == version:
         return
-    from native_navigation import script
-    with script() as path:
-        current = tmux('source-file', str(ROOT / 'config/tmux.conf'), ';',
-                       'source-file', path, ';',
-                       'show-options', '-gv', 'status-format[0]').stdout
+    current = tmux('source-file', str(ROOT / 'config/tmux.conf'), ';',
+                   'show-options', '-gv', 'status-format[0]').stdout
     if 'PI-DESK' not in current and 'PI DESK' not in current:
         render_status((selector({}), health_line('Connecting to Mac…', ())))
     else:
@@ -788,7 +778,7 @@ def dispatch(args):
         except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
             pass  # A vanished client must not open tmux's run-shell view-mode.
         return 0
-    if len(args) != 3 or args[0] not in ('select', 'click', 'step'):
+    if len(args) != 3 or args[0] not in ('select', 'click'):
         return 2
     action, value, client = args
     if action == 'click':
@@ -809,12 +799,7 @@ def dispatch(args):
         except ValueError:
             return 0  # Health readings and blank status-bar space are not buttons.
     try:
-        if action in ('select', 'click'):
-            choose(session_number(value), int(client))
-        else:
-            if value not in ('-1', '1'):
-                raise ValueError('Invalid navigation direction')
-            choose(client_pid=int(client), step=int(value))
+        choose(session_number(value), int(client))
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
         # Never expose remote output or inject data into a coding pane.
         tmux('display-message', 'Pi Desk: selection unavailable; click a session to retry', check=False)

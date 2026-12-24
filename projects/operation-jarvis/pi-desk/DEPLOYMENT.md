@@ -1,4 +1,22 @@
-# Session tab click fix — 2026-12-23, installed; viewer reopen pending
+# Ctrl + ←/→ session switching removed — 2026-12-23, installed; viewer reopen pending
+
+Owner request: not used. Removed the root shortcuts, their Ctrl+A ←/→ and Ctrl+A
+Ctrl+←/→ aliases, the header's `Ctrl + ←/→ Switch` hint, and the code behind them:
+`navigate.py`, `native_navigation.py`, `benchmark_navigation.py` and desktop.py's `step`
+action. Sessions are still opened by clicking a number or with Ctrl+A, then g.
+
+- Ctrl + ←/→ now reach the agent; Pi moves the cursor by word with them.
+- `config/tmux.conf` unbinds all eight keys explicitly: a running server keeps old
+  bindings, and tmux's stock Ctrl+A Ctrl+←/→ would resize panes.
+- **255 pi-desk tests passed**: three switch-only tests removed, one added that sends
+  the keys to a pane with and without a mouse selection.
+- **mac-mini-64**: installed `desktop.py`, `install.py`, `config/tmux.conf`; removed the
+  two retired modules and their manifest entries (30 → 28); the other 25 are unchanged.
+  The keys were also unbound on the running display server. No viewer or agent was
+  restarted. Rollback, then reopen the viewer:
+  `cp -R ~/.local/state/pi-desk/backups/no-ctrl-switch-20261224T033036Z/ ~/.local/share/pi-desk/`
+
+# Session tab click fix — 2026-12-23, installed
 
 Owner approved. Clicking the first cell of a tab that directly follows another selected
 the previous session; below 100 columns that cell is the number's first digit. This

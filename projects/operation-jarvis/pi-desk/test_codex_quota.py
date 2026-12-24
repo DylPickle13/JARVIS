@@ -354,16 +354,16 @@ class QuotaTests(unittest.TestCase):
         row = screen(desktop.responsive_selector({}, 184, 3, 5, quota=self.quota, caps='round'), 5, 3)
         plain = legible(row)
         self.assertTrue(plain.startswith(' PI-DESK    01'))
-        labels = '   '.join(('Codex W:68% · 5h:91%', 'F10 Restart', 'Ctrl + ←/→ Switch')) + ' '
+        labels = '   '.join(('Codex W:68% · 5h:91%', 'F10 Restart')) + ' '
         self.assertTrue(plain.endswith(labels))
         start = 184 - len(labels)
-        for label in ('Codex W:68% · 5h:91%', 'F10 Restart', 'Ctrl + ←/→ Switch'):
+        for label in ('Codex W:68% · 5h:91%', 'F10 Restart'):
             x = plain.index(label, start)
             capsule = row[x - 1:x + len(label) + 1]
             self.assertEqual((capsule[0].text, capsule[-1].text), tuple(glass.CAPS.values()))
             self.assertEqual({cell.range for cell in capsule}, {'codex' if 'Codex' in label else None})
-        for x in (plain.index('F10') - 2, plain.index('Ctrl') - 2):
-            self.assertEqual(row[x], (' ', glass.INK, glass.shades(184, glass.STRIP)[x], False, None))
+        x = plain.index('F10') - 2
+        self.assertEqual(row[x], (' ', glass.INK, glass.shades(184, glass.STRIP)[x], False, None))
 
     def test_footer_sizes_include_dividers_and_never_leave_orphans(self):
         for value in (None, self.quota, quota.UNAVAILABLE, {**self.quota, 'status': 'stale'},
@@ -468,7 +468,7 @@ class QuotaTmuxTests(unittest.TestCase):
         wide = self.expanded(bar.replace('#{client_width}', '184'))
         plain = re.sub(r'#\[[^\]]*\]', '', wide)
         self.assertIn(' PI-DESK ┃ ', plain)
-        self.assertTrue(plain.endswith('Codex W:68% · 5h:91% ┃ F10 Restart ┃ Ctrl + ←/→ Switch '))
+        self.assertTrue(plain.endswith('Codex W:68% · 5h:91% ┃ F10 Restart '))
         no_quota = desktop.selector({})
         for width in (84, 86, 100, 105, 120, 130, 184):
             expanded = self.expanded(no_quota.replace('#{client_width}', str(width)))

@@ -67,13 +67,13 @@ tab loses acceleration (`Webgl lost context` in VS Code's `terminal.log`), the e
 turn into missing-character boxes: detach and reopen `pi-desk` in a new terminal tab.
 `PI_DESK_CAPS=square` (or `round`), set before opening a viewer, overrides detection.
 
-The row contains ten clickable session numbers and lifecycle icons, with shortcut
-hints at the right. Capsule spacing counts toward hint shortening, and the space
+The row contains ten clickable session numbers and lifecycle icons, with the F10
+hint at the right. Capsule spacing counts toward hint shortening, and the space
 after `PI-DESK` is omitted if it would hide a session tab, including sliding-tab
-layouts. Hints shorten or disappear as space runs out; below 100 columns the
+layouts. The hint disappears as space runs out; below 100 columns the
 tabs tighten and the bead becomes square. Extremely narrow terminals show a sliding
 subset with hidden-tab indicators, always keeping the focused session clickable;
-Ctrl + ←/→ still reaches all ten sessions. Numbers use two digits; there are no
+Ctrl+A, then g still reaches all ten sessions. Numbers use two digits; there are no
 group labels. Running
 sessions use the ten-frame Pi-style braille spinner (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`) every
 80 ms (0.8-second cycle), matching Pi TUI's default loader. Compacting uses the
@@ -224,8 +224,7 @@ setting until it closes.
 | Control | Action |
 | --- | --- |
 | Click a number | Open its current-size group and focus that session |
-| Ctrl+A, then g | Selection alternative for Mac function/media keys |
-| Ctrl + ←/→ | Previous/next session, crossing group boundaries |
+| Ctrl+A, then g | Type a session number (1–10) to open it |
 | Click a pane | Focus that pane |
 | F10 or Ctrl+A, then Shift+R | Confirm in the top bar, then restart in the background; with an update available: `y` restart, `u` update Pi then restart, `n`/Esc cancel |
 | Ctrl+A, then d | Leave this viewer; agents keep running |
@@ -235,7 +234,8 @@ validating current pane indices, session tags, liveness and responsive capacity
 before switching focus. Stale, dead, missing or out-of-group panes still use the
 normal recovery/regrouping path; healthy selections do not equalize the layout.
 
-Navigation stops at 1 and 10. Plain arrows are unchanged. Font/fullscreen controls
+Ctrl + ←/→ session switching (and its Ctrl+A alias) was removed on 2026-12-23 at the
+owner's request. Those keys now reach the agent, where Pi moves by word. Font/fullscreen controls
 belong to the terminal: Cmd+Plus/Minus and Ctrl+Cmd+F on macOS; Ctrl+Plus/Minus and
 Alt+F11 in the Pi desktop. The Pi retains 1080p, 14 pt DejaVu/Noto Emoji and a black
 background. The Mac app requests a 173×47 terminal; ordinary CLI usage preserves
@@ -449,10 +449,6 @@ stop only the dedicated `pi-desk` socket, **never `jarvis-mobile`**.
 - `layout.py`: width policy, hysteresis, group mapping and navigation shapes.
 - `workspace.py`: private viewer workspaces, focus-preserving pane parking/reuse,
   and display-only cleanup. Legacy fixed-group helpers remain for old viewers.
-- `native_navigation.py`: in-tmux, in-group arrow switching with live pane validation;
-  the status monitor saves selection in the background. Cross-group keys reconcile
-  the display through Python, as do missing/dead-pane repairs.
-- `navigate.py`: fallback for adaptive and legacy workspaces.
 - `health.py`, `status_stream.py`: bounded diagnostics and host lifecycle/quota projection.
 - `provider_quotas.py`: logo-led dual-provider labels, two-unit reset countdowns and narrow-viewer rows.
 - `codex_quota.py`: shared sanitized quota wire contract, independent freshness, colours,

@@ -20,8 +20,6 @@ import core
 import install
 import desktop
 import glass
-import navigate
-import native_navigation
 import health
 import status_stream
 from test_glass import screen
@@ -211,6 +209,11 @@ class StatusTests(unittest.TestCase):
             os.close(write_fd)
 
 
+RETIRED_KEYS = [(table, key) for table, keys in (
+    ('root', ('C-Left', 'C-Right')), ('prefix', ('Left', 'Right', 'C-Left', 'C-Right')),
+    ('pi-desk-selection', ('C-Left', 'C-Right'))) for key in keys]
+
+
 @unittest.skipUnless(shutil.which('tmux'), 'tmux not installed')
 class PaneRecoveryTests(unittest.TestCase):
     def setUp(self):
@@ -223,6 +226,10 @@ class PaneRecoveryTests(unittest.TestCase):
         core.tmux('kill-server', check=False)
         self.command.stop()
         self.socket.stop()
+
+    def keys(self, table):
+        rows = core.tmux('list-keys', '-T', table).stdout.splitlines()
+        return {row.split(' -T ', 1)[1].split()[1] for row in rows}
 
     def tags(self, target='group-1:0'):
         return core.tmux('list-panes', '-t', target, '-F', '#{@pi-desk-session}').stdout.splitlines()
@@ -245,19 +252,20 @@ class PaneRecoveryTests(unittest.TestCase):
         for warning in ('', desktop.health_line('SSH disconnected', ())):
             rows = (desktop.selector({'1': 'idle'}), warning)
             desktop.render_status(rows)
-            core.tmux('unbind-key', '-T', 'root', 'C-Right')
+            core.tmux('unbind-key', '-T', 'root', 'F10')
+            # A server configured by an older version still has the retired
+            # session-switch keys; stock prefix Ctrl+arrows would resize panes.
+            for table, key in RETIRED_KEYS:
+                core.tmux('bind-key', '-T', table, key, 'display-message', 'old')
             with mock.patch.object(desktop, 'tmux', wraps=core.tmux) as commands:
                 desktop.configure(force=True)
                 self.assertEqual(commands.call_count, 3)
             for index, row in enumerate(rows):
                 self.assertEqual(core.tmux('show-options', '-gv', f'status-format[{index}]').stdout.rstrip('\n'), row)
             self.assertEqual(core.tmux('show-options', '-gv', 'status').stdout.strip(), '2' if warning else 'on')
-            for table, key in (('root', 'C-Left'), ('root', 'C-Right'),
-                               ('prefix', 'Left'), ('prefix', 'Right'),
-                               ('prefix', 'C-Left'), ('prefix', 'C-Right')):
-                lines = core.tmux('list-keys', '-T', table).stdout.splitlines()
-                self.assertTrue(any(line.split()[3] == key and 'if-shell' in line
-                                    for line in lines))
+            self.assertIn('F10', self.keys('root'))
+            for table, key in RETIRED_KEYS:
+                self.assertNotIn(key, self.keys(table), table)
         self.assertEqual(identity, core.tmux('list-panes', '-t', 'group-1:0', '-F', '#{pane_id}:#{pane_pid}').stdout)
 
     def test_create_and_idempotent(self):
@@ -327,72 +335,6 @@ class PaneRecoveryTests(unittest.TestCase):
         self.assertEqual(before, core.tmux('list-panes', '-t', 'group-1:0', '-F', '#{pane_id}:#{pane_pid}').stdout)
 
 
-    def test_lightweight_navigation_all_groups_and_bounds(self):
-        for key in core.GROUPS:
-            core.ensure_group(key)
-        before = core.tmux('list-panes', '-a', '-F', '#{pane_id}:#{pane_pid}').stdout
-        master, slave = os.openpty()
-        viewer = subprocess.Popen(['tmux', '-L', core.SOCKET, 'attach-session', '-t', 'group-1'],
-                                  stdin=slave, stdout=slave, stderr=slave,
-                                  env=dict(backend.clean_environment(), TERM='xterm-256color'))
-        def drain():
-            try:
-                while os.read(master, 65536):
-                    pass
-            except OSError:
-                pass
-        threading.Thread(target=drain, daemon=True).start()
-        try:
-            for _ in range(50):
-                if core.tmux('list-clients').stdout.strip():
-                    break
-                time.sleep(.02)
-            with tempfile.TemporaryDirectory() as directory:
-                expected = 1
-                for direction in [1] * 11 + [-1] * 11:
-                    navigate.step(direction, viewer.pid, socket=core.SOCKET, state=directory)
-                    expected = max(1, min(10, expected + direction))
-                    self.assertEqual((Path(directory)/'last-session').read_text().strip(), str(expected))
-                    actual = core.tmux('list-clients', '-F', '#{@pi-desk-session}').stdout.strip()
-                    self.assertEqual(actual, str(expected))
-                with self.assertRaises(ValueError):
-                    navigate.step(1, -999, socket=core.SOCKET, state=directory)
-            native_navigation.install(core.tmux)
-            client_name = core.tmux('list-clients', '-F', '#{client_name}').stdout.strip()
-            with tempfile.TemporaryDirectory() as directory, mock.patch.object(desktop, 'STATE', Path(directory)):
-                expected = 1
-                for direction in [1] * 11 + [-1] * 11:
-                    key = 'C-Right' if direction == 1 else 'C-Left'
-                    core.tmux('send-keys', '-K', '-c', client_name, key)
-                    expected = max(1, min(10, expected + direction))
-                    for _ in range(30):
-                        actual = core.tmux('list-clients', '-F', '#{@pi-desk-session}').stdout.strip()
-                        if actual == str(expected):
-                            break
-                        time.sleep(.01)
-                    self.assertEqual(actual, str(expected))
-                    self.assertEqual(desktop.last_session(), expected)
-                    desktop.persist_selection()
-                    self.assertEqual((Path(directory)/'last-session').read_text().strip(), str(expected))
-            self.assertEqual(before, core.tmux('list-panes', '-a', '-F', '#{pane_id}:#{pane_pid}').stdout)
-            fallback = ('run-shell -b \'python3 "$HOME/.local/share/pi-desk/navigate.py" '
-                        '1 "#{client_pid}"\'')
-            command = native_navigation.legacy_binding(1).replace(fallback, 'set-option -g @fallback yes')
-            core.tmux('bind-key', '-T', 'root', 'C-Right', command)
-            core.tmux('kill-pane', '-t', 'group-1:0.1')
-            core.tmux('send-keys', '-K', '-c', client_name, 'C-Right')
-            self.assertEqual(core.tmux('show-options', '-gv', '@fallback').stdout.strip(), 'yes')
-            self.assertEqual(core.tmux('list-clients', '-F', '#{@pi-desk-session}').stdout.strip(), '1')
-        finally:
-            viewer.terminate()
-            os.close(slave)
-            os.close(master)
-            try:
-                viewer.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                viewer.kill()
-                viewer.wait(timeout=3)
-
 
 class DesktopTests(unittest.TestCase):
     def test_viewer_sets_terminal_tab_title(self):
@@ -416,8 +358,9 @@ class DesktopTests(unittest.TestCase):
         for n in range(1, 11):
             self.assertIn(f'range=user|{n},', bar)
         for text in ('fg=colour77', 'F10', '#{session_name}', '#{@pi-desk-session}',
-                     '#[align=right#,norange', 'Ctrl + ←/→ Switch'):
+                     '#[align=right#,norange', 'F10 Restart'):
             self.assertIn(text, bar)
+        self.assertNotIn('Switch', bar)
 
     def test_quiet_selector_groups(self):
         bar = desktop.selector({})
@@ -628,9 +571,8 @@ class DesktopTests(unittest.TestCase):
         for field in ('macOS', 'Sessions', 'live'):
             self.assertNotIn(field, row)
 
-    def test_navigation_boundaries(self):
-        for current, step, wanted in ((4, -1, 3), (3, 1, 4), (9, 1, 10),
-                                      (10, -1, 9), (1, -1, 1), (10, 1, 10)):
+    def test_legacy_client_selection_switches_group(self):
+        for current, wanted in ((4, 3), (3, 4), (9, 10), (10, 9), (1, 1)):
             calls = []
             def mux(*args, **kwargs):
                 calls.append(args)
@@ -644,7 +586,7 @@ class DesktopTests(unittest.TestCase):
                  mock.patch.object(desktop, 'STATE', Path(directory)), \
                  mock.patch.object(desktop, 'tmux', side_effect=mux), \
                  mock.patch.object(desktop, 'ensure_group', return_value='group-'+key):
-                desktop.choose(client_pid=999, step=step)
+                desktop.choose(wanted, client_pid=999)
                 self.assertIn(('select-pane', '-t', f'group-{key}:0.{index}'), calls)
                 self.assertIn(('switch-client', '-c', 'client', '-t', '=group-'+key), calls)
                 self.assertEqual(desktop.last_session(), wanted)
@@ -695,12 +637,16 @@ class InstallerTests(unittest.TestCase):
     def test_retired_files_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root/'terminal.py').write_text('retired')
+            retired = ('terminal.py', 'navigate.py', 'native_navigation.py')
+            for name in retired:
+                (root/name).write_text('retired')
             (root/'core.py').write_text('current')
             (root/'__pycache__').mkdir()
             (root/'__pycache__/terminal.pyc').touch()
             install.remove_retired(root)
-            self.assertFalse((root/'terminal.py').exists())
+            for name in retired:
+                self.assertFalse((root/name).exists(), name)
+                self.assertNotIn(name, install.FILES)
             self.assertFalse((root/'__pycache__').exists())
             self.assertTrue((root/'core.py').exists())
 

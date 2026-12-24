@@ -22,8 +22,6 @@ import core
 import desktop
 import glass
 import layout
-import native_navigation
-import navigate
 import workspace
 from test_glass import legible, row_cells, screen, targets
 
@@ -930,67 +928,6 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(heights[0], heights[1] + 1)
         self.assertEqual(heights[0], heights[2])
         self.assertEqual(self.identities(name), before)
-
-    def install_test_navigation(self):
-        # Cross-group helpers must inherit the isolated socket/state and dummy
-        # connection command. Never run installed helpers against live agents.
-        helper = self.state / 'navigate-test.py'
-        helper.write_text('import sys\nfrom pathlib import Path\n'
-            + f'sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n'
-            + 'import core, desktop\n'
-            + f'core.SOCKET = {self.socket!r}\n'
-            + f'desktop.STATE = Path({str(self.state)!r})\n'
-            + 'core.connection_command = lambda n: "sleep 120"\n'
-            + f'with Path({str(self.state / "fallback-calls")!r}).open("a") as f: f.write("x")\n'
-            + 'raise SystemExit(desktop.dispatch(["step", *sys.argv[1:]]))\n')
-        def fallback(direction):
-            return 'run-shell -b ' + shlex.quote(shlex.join([sys.executable, str(helper),
-                                              str(direction)]) + ' "#{client_pid}"')
-        with mock.patch.object(native_navigation, 'adaptive_fallback', side_effect=fallback):
-            native_navigation.install(core.tmux)
-
-    def test_real_native_keys_all_groups_modes_and_bounds(self):
-        name = workspace.create(1, 184, 45)
-        client, slave = self.attach(name)
-        self.install_test_navigation()
-        client_name = core.tmux('list-clients', '-F', '#{client_name}').stdout.strip()
-        for width in (184, 110, 80):
-            self.resize(client, slave, width)
-            expected = 1
-            for direction in [1] * 11 + [-1] * 11:
-                core.tmux('send-keys', '-K', '-c', client_name,
-                          'C-Right' if direction == 1 else 'C-Left')
-                expected = max(1, min(10, expected + direction))
-                for _ in range(200):
-                    if self.focus(name) == expected:
-                        # Cross-group reconciliation publishes readiness last.
-                        changing = core.tmux('show-options', '-v', '-t', name, '@pi-desk-changing').stdout.strip()
-                        if changing == '0':
-                            break
-                    time.sleep(.01)
-                self.assertEqual(self.focus(name), expected)
-                self.assertEqual(self.visible(name), layout.group(expected, layout.capacity(width)))
-        self.assertEqual(desktop.last_session(), 1)
-        # Exactly group-boundary keys used Python; healthy in-group/boundary-stop
-        # keys remained native (6 in triple, 8 in double, 18 in single mode).
-        self.assertEqual(len((self.state / 'fallback-calls').read_text()), 32)
-        # Python fallback path agrees with the native mapping.
-        navigate.step(1, client.pid, socket=self.socket, state=str(self.state))
-        self.assertEqual(self.focus(name), 2)
-
-    def test_native_missing_pane_falls_back_and_recovers(self):
-        name = workspace.create(1, 184, 45)
-        self.attach(name)
-        self.install_test_navigation()
-        client_name = core.tmux('list-clients', '-F', '#{client_name}').stdout.strip()
-        core.tmux('kill-pane', '-t', name + ':0.1')
-        core.tmux('send-keys', '-K', '-c', client_name, 'C-Right')
-        for _ in range(200):
-            if self.focus(name) == 2 and self.visible(name) == (1, 2, 3):
-                break
-            time.sleep(.01)
-        self.assertEqual(self.focus(name), 2)
-        self.assertEqual(self.visible(name), (1, 2, 3))
 
     def test_full_viewer_resizes_and_cleans_up_on_terminal_hangup(self):
         (self.state / 'last-session').write_text('5\n')
